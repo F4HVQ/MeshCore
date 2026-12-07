@@ -7,15 +7,15 @@
 #define MSG_HELP_USER  "Help : ping, on, off, advert | Details : help <command>"
 
 // help <commande> : texte du tableau 5.2 "help commande / Message a renvoyer" (help help : aucune reponse)
-#define MSG_HELP_PING         "Pong !"
-#define MSG_HELP_ON           "OK ; Relais AD78 actif"
-#define MSG_HELP_OFF          "OK ; Relais MRPS actif"
-#define MSG_HELP_ADVERT       "Advert envoyé"
-#define MSG_HELP_RAW_STATUS   "1:G7 <etat> ; 2:G6 <etat> ; 3:G5 <etat> ; 4:G4 <etat>"
-#define MSG_HELP_PASSWD_USER  "OK ; mot de passe utilisateur modifié"
-#define MSG_HELP_PASSWD_ADM   "OK ; mot de passe administrateur modifié"
-#define MSG_HELP_GET_CTBN     "nom + clé (12 caractères hex)"
-#define MSG_HELP_SET_CTBN     "OK"
+#define MSG_HELP_PING         "Envoi le message 'Pong!'"
+#define MSG_HELP_ON           "Active le relais AD78"
+#define MSG_HELP_OFF          "Active le relais MRPS"
+#define MSG_HELP_ADVERT       "Envoi un advert"
+#define MSG_HELP_RAW_STATUS   "Affiche l'état des ports GPIO"
+#define MSG_HELP_PASSWD_USER  "Affiche l'aide utilisateur"
+#define MSG_HELP_PASSWD_ADM   "Affiche l'aide administrateur"
+#define MSG_HELP_GET_CTBN     "Affiche l'identité du CTBN"
+#define MSG_HELP_SET_CTBN     "Modifie l'identité du CTBN"
 
 // reponses aux commandes (sections 5.3 a 5.10)
 #define MSG_PONG              "Pong !"
