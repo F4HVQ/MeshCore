@@ -11,8 +11,8 @@ namespace mrc {
 
 enum Role : uint8_t { ROLE_NONE = 0, ROLE_USER = 1, ROLE_ADM = 2 };
 enum Cmd : uint8_t {
-  CMD_UNKNOWN = 0, CMD_HELP, CMD_PING, CMD_ON, CMD_OFF, CMD_ADVERT, CMD_GET_RAW_STATUS,
-  CMD_SET_PASSWD_USER, CMD_SET_PASSWD_ADM, CMD_GET_CTBN, CMD_SET_CTBN
+  CMD_UNKNOWN = 0, CMD_HELP, CMD_PING, CMD_AD78, CMD_MRPS, CMD_ADVERT, CMD_GET_STATUS, CMD_GET_RAW_STATUS,
+  CMD_GET_CTBN, CMD_SET_PASSWD_USER, CMD_SET_PASSWD_ADM, CMD_SET_CTBN, CMD_FACTORY_RESET, CMD_REBOOT
 };
 
 static inline bool ieq(const char* a, const char* b) {
@@ -32,18 +32,21 @@ static inline bool takeWord(const char*& p, char* out, size_t outsz) {
 
 // "<commande> [arguments]" -> cmd + args (args pointe dans la chaine d'origine, jamais NULL)
 static inline bool parseCommand(const char* p, Cmd& cmd, const char*& args) {
-  char w1[16], w2[16], w3[16];
+  char w1[20], w2[16], w3[16];
   cmd = CMD_UNKNOWN; args = "";
   if (!takeWord(p, w1, sizeof(w1))) return false;
   if (ieq(w1, "help"))        { cmd = CMD_HELP; }
   else if (ieq(w1, "ping"))   { cmd = CMD_PING; }
-  else if (ieq(w1, "on"))     { cmd = CMD_ON; }
-  else if (ieq(w1, "off"))    { cmd = CMD_OFF; }
+  else if (ieq(w1, "ad78"))   { cmd = CMD_AD78; }
+  else if (ieq(w1, "mrps"))   { cmd = CMD_MRPS; }
   else if (ieq(w1, "advert")) { cmd = CMD_ADVERT; }
+  else if (ieq(w1, "factory_reset")) { cmd = CMD_FACTORY_RESET; }
+  else if (ieq(w1, "reboot")) { cmd = CMD_REBOOT; }
   else if (ieq(w1, "get") || ieq(w1, "set")) {
     bool isGet = ieq(w1, "get");
     if (!takeWord(p, w2, sizeof(w2))) { args = skipSp(p); return true; }
-    if (isGet && ieq(w2, "raw_status")) cmd = CMD_GET_RAW_STATUS;
+    if (isGet && ieq(w2, "status"))     cmd = CMD_GET_STATUS;
+    else if (isGet && ieq(w2, "raw_status")) cmd = CMD_GET_RAW_STATUS;
     else if (isGet && ieq(w2, "ctbn"))  cmd = CMD_GET_CTBN;
     else if (!isGet && ieq(w2, "ctbn")) cmd = CMD_SET_CTBN;
     else if (!isGet && ieq(w2, "passwd")) {
@@ -54,6 +57,22 @@ static inline bool parseCommand(const char* p, Cmd& cmd, const char*& args) {
   }
   if (cmd != CMD_UNKNOWN) args = skipSp(p);
   return true;
+}
+
+// Copie args sans les espaces de fin (un nom de contact peut contenir des espaces)
+static inline void trimCopy(const char* in, char* out, size_t sz) {
+  size_t n = strlen(in);
+  while (n > 0 && in[n - 1] == ' ') n--;
+  if (n >= sz) n = sz - 1;
+  memcpy(out, in, n); out[n] = 0;
+}
+
+// Message reduit a "factory_reset" (sans mot de passe) : accepte uniquement de la part du CTBN
+static inline bool isBareFactoryReset(const char* line) {
+  char w[20], tail[2];
+  const char* p = line;
+  if (!takeWord(p, w, sizeof(w)) || !ieq(w, "factory_reset")) return false;
+  return !takeWord(p, tail, sizeof(tail));
 }
 
 struct Parsed {
@@ -74,8 +93,13 @@ static inline Parsed parse(const char* line) {
 }
 
 static inline bool cmdNeedsAdm(Cmd c) {
-  return c == CMD_GET_RAW_STATUS || c == CMD_SET_PASSWD_USER || c == CMD_SET_PASSWD_ADM ||
-         c == CMD_GET_CTBN || c == CMD_SET_CTBN;
+  return c == CMD_GET_RAW_STATUS || c == CMD_GET_CTBN || c == CMD_SET_PASSWD_USER || c == CMD_SET_PASSWD_ADM ||
+         c == CMD_SET_CTBN || c == CMD_FACTORY_RESET || c == CMD_REBOOT;
+}
+
+// Commandes refusees pendant une sequence (CDC : ad78, mrps, advert ; + reboot)
+static inline bool cmdRefusedWhenBusy(Cmd c) {
+  return c == CMD_AD78 || c == CMD_MRPS || c == CMD_ADVERT || c == CMD_REBOOT;
 }
 
 // "help" seul : le message depend du mot de passe (adm : commandes admin ; user : commandes utilisateur)
@@ -85,14 +109,17 @@ static inline const char* helpMessage(Role r) { return r == ROLE_ADM ? MSG_HELP_
 static inline const char* helpText(Cmd c) {
   switch (c) {
     case CMD_PING: return MSG_HELP_PING;
-    case CMD_ON: return MSG_HELP_ON;
-    case CMD_OFF: return MSG_HELP_OFF;
+    case CMD_AD78: return MSG_HELP_AD78;
+    case CMD_MRPS: return MSG_HELP_MRPS;
     case CMD_ADVERT: return MSG_HELP_ADVERT;
+    case CMD_GET_STATUS: return MSG_HELP_STATUS;
     case CMD_GET_RAW_STATUS: return MSG_HELP_RAW_STATUS;
+    case CMD_GET_CTBN: return MSG_HELP_GET_CTBN;
     case CMD_SET_PASSWD_USER: return MSG_HELP_PASSWD_USER;
     case CMD_SET_PASSWD_ADM: return MSG_HELP_PASSWD_ADM;
-    case CMD_GET_CTBN: return MSG_HELP_GET_CTBN;
     case CMD_SET_CTBN: return MSG_HELP_SET_CTBN;
+    case CMD_FACTORY_RESET: return MSG_HELP_FACTORY_RESET;
+    case CMD_REBOOT: return MSG_HELP_REBOOT;
     case CMD_HELP: return NULL;
     default: return MSG_UNKNOWN_CMD;
   }
@@ -133,6 +160,12 @@ static inline void bytesToHex(const uint8_t* in, size_t n, char* out) {
   out[2 * n] = 0;
 }
 
+// user_id : "nom (cle 12 hex)"
+static inline int formatUserId(const char* name, const uint8_t* key, char* out, size_t sz) {
+  char hex[13]; bytesToHex(key, 6, hex);
+  return snprintf(out, sz, "%s (%s)", name, hex);
+}
+
 // "CTBN : nom (cle)" avec la cle abregee a 12 caracteres hex
 static inline int formatCtbn(const char* name, const uint8_t* key, char* out, size_t sz) {
   char hex[13]; bytesToHex(key, 6, hex);
@@ -166,25 +199,33 @@ struct Relays {              // etat logique des 4 relais
   int indexOfPin(uint8_t pin) const { for (int i = 0; i < 4; i++) if (pins[i] == pin) return i; return -1; }
 };
 
-enum SysState : uint8_t { SYS_UNKNOWN = 0, SYS_ON, SYS_OFF };
+enum SysState : uint8_t { SYS_UNKNOWN = 0, SYS_AD78 = 1, SYS_MRPS = 2, SYS_INIT = 3 };
 
-// ON / OFF seulement si les 4 relais correspondent a l'etat final de la sequence correspondante
-static inline SysState sysState(const Relays& r, const Sequence& on, const Sequence& off) {
-  auto matches = [&](const Sequence& s) {
-    uint8_t exp[4] = {0, 0, 0, 0};          // un relais absent de la sequence doit etre OFF
-    for (uint8_t i = 0; i < s.n; i++) { int k = r.indexOfPin(s.steps[i].pin); if (k >= 0) exp[k] = s.steps[i].level; }
-    for (int k = 0; k < 4; k++) if (r.state[k] != exp[k]) return false;
-    return true;
-  };
-  if (matches(on)) return SYS_ON;
-  if (matches(off)) return SYS_OFF;
+// Etat final attendu des 4 relais apres une sequence (un relais absent de la sequence doit etre OFF)
+static inline void finalState(const Relays& r, const Sequence& s, uint8_t exp[4]) {
+  exp[0] = exp[1] = exp[2] = exp[3] = 0;
+  for (uint8_t i = 0; i < s.n; i++) { int k = r.indexOfPin(s.steps[i].pin); if (k >= 0) exp[k] = s.steps[i].level; }
+}
+static inline bool matchesFinal(const Relays& r, const Sequence& s) {
+  uint8_t exp[4]; finalState(r, s, exp);
+  for (int k = 0; k < 4; k++) if (r.state[k] != exp[k]) return false;
+  return true;
+}
+// AD78 / MRPS / INIT seulement si les 4 relais correspondent a l'etat final de la sequence correspondante
+static inline SysState sysState(const Relays& r, const Sequence& ad78, const Sequence& mrps, const Sequence& init) {
+  if (matchesFinal(r, ad78)) return SYS_AD78;
+  if (matchesFinal(r, mrps)) return SYS_MRPS;
+  if (matchesFinal(r, init)) return SYS_INIT;
   return SYS_UNKNOWN;
 }
 
-// Executeur non bloquant : une etape toutes les delay_ms (la premiere immediatement)
+// Executeur non bloquant. Le delai ne s'applique qu'apres un changement effectif d'un relais :
+// l'appelant signale une etape sans effet par skipWait(), l'etape suivante est alors immediate.
 class Sequencer {
  public:
-  void begin(const Sequence* s, uint32_t now, uint32_t delay_ms) { _s = s; _i = 0; _next = now; _delay = delay_ms; _busy = true; }
+  void begin(const Sequence* s, uint32_t now, uint32_t delay_ms, uint32_t first_delay_ms = 0) {
+    _s = s; _i = 0; _next = now + first_delay_ms; _delay = delay_ms; _busy = true;
+  }
   bool busy() const { return _busy; }
   bool poll(uint32_t now, SeqStep& step, bool& done) {
     done = false;
@@ -194,6 +235,7 @@ class Sequencer {
     if (_i >= _s->n) { _busy = false; done = true; }
     return true;
   }
+  void skipWait(uint32_t now) { _next = now; }
  private:
   const Sequence* _s = nullptr; uint8_t _i = 0; uint32_t _next = 0, _delay = 0; bool _busy = false;
 };
@@ -208,7 +250,7 @@ static inline int formatRawStatus(const Relays& r, char* out, size_t sz) {
 // ---------- Anti-rejeu : horodatage strictement croissant par correspondant ----------
 class ReplayGuard {
  public:
-  static const int SLOTS = 16;
+  static const int SLOTS = 32;
   struct Entry { uint8_t key[8]; uint32_t ts; uint32_t use; };
   // true et enregistre si ts > dernier ts du correspondant (ou correspondant nouveau)
   bool accept(const uint8_t* key, uint32_t ts) {
@@ -260,20 +302,29 @@ class AuthFailTracker {
   struct Slot { bool used = false; uint8_t key[6] = {}; uint8_t count = 0; uint32_t last = 0; } _s[SLOTS];
 };
 
-// ---------- Notifications au CTBN : file avec reessais (5 essais puis abandon) ----------
+// ---------- Notifications au CTBN : file avec reessais (MAX_TRIES essais puis abandon) ----------
+// Chaque element porte sa cle destinataire (set ctbn : ancien et nouveau CTBN).
 class NotifyQueue {
  public:
-  static const int CAP = 6, MAX_RETRIES = 5;
-  struct Item { bool used = false; char text[96] = {}; uint8_t tries = 0; };
-  bool push(const char* text) {
-    for (int i = 0; i < CAP; i++) if (!_q[i].used) { _q[i].used = true; _q[i].tries = 0; snprintf(_q[i].text, sizeof(_q[i].text), "%s", text); return true; }
+  static const int CAP = 8, MAX_TRIES = 5;
+  struct Item { bool used = false; uint8_t to[32] = {}; char text[160] = {}; uint8_t tries = 0; uint32_t seq = 0; };
+  bool push(const uint8_t* to, const char* text) {
+    for (int i = 0; i < CAP; i++) if (!_q[i].used) {
+      Item& it = _q[i]; it.used = true; it.tries = 0; it.seq = ++_seq;
+      memcpy(it.to, to, 32); snprintf(it.text, sizeof(it.text), "%s", text); return true;
+    }
     return false;
   }
-  Item* front() { for (int i = 0; i < CAP; i++) if (_q[i].used) return &_q[i]; return nullptr; }
+  Item* front() {                                       // le plus ancien (ordre d'arrivee)
+    Item* best = nullptr;
+    for (int i = 0; i < CAP; i++) if (_q[i].used && (!best || (int32_t)(_q[i].seq - best->seq) < 0)) best = &_q[i];
+    return best;
+  }
+  bool empty() { return front() == nullptr; }
   void pop(Item* it) { it->used = false; }
-  bool fail(Item* it) { if (++it->tries >= MAX_RETRIES) { it->used = false; return true; } return false; }   // true = abandon
+  bool fail(Item* it) { if (++it->tries >= MAX_TRIES) { it->used = false; return true; } return false; }   // true = abandon
  private:
-  Item _q[CAP];
+  Item _q[CAP]; uint32_t _seq = 0;
 };
 
 }  // namespace mrc

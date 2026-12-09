@@ -128,6 +128,7 @@ Les 2 mots de passe : `rly_ctrl_passwd_adm` et `rly_ctrl_passwd_user` ne peuvent
 | `MC_CR`                              | 8                 | Coding Rate   |
 | `MC_HASH_PREFIX`                     | 2-bytes           |               |
 | `MC_FLOOD_ADVERT_INTERVAL_H`         | 6                 | heure         |
+| `MC_ADVERT_WITH_LOCATION`            | false             |               |
 | `MC_PWR`                             | 22                | dbm           |
 | `MC_MAX_CONTACTS`                    | 100               | |
 | Broches GPIO de sortie (ordre 1 à 4) | 7, 6, 5, 4        | |

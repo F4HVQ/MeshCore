@@ -1,39 +1,62 @@
 #pragma once
-// Textes envoyes par le mc_rly_ctrl (cahier des charges mc_rly_ctrl, sections 5 et 7). Macros pures : modifiables ici.
+// Textes envoyes par le mc_rly_ctrl (cahier des charges : "Commandes radio" et "Notifications au CTBN").
+// Macros pures : modifiables ici. Limite MeshCore : 160 octets par message (un accent compte 2 octets).
 
-// help
-// help : message selon le mot de passe fourni (section 5.3 / 5.1)
-#define MSG_HELP_ADM   "Help : ping, on, off, advert, get raw_status, set passwd user, set passwd adm, get ctbn, set ctbn | Details : help <command>"
-#define MSG_HELP_USER  "Help : ping, on, off, advert | Details : help <command>"
+// ---- help (selon le mot de passe fourni)
+#define MSG_HELP_ADM   "Help : ping, ad78, mrps, advert, get status, get raw_status, get ctbn, set passwd user|adm, set ctbn, factory_reset, reboot | Details : help <command>"
+#define MSG_HELP_USER  "Help : ping, ad78, mrps, advert, get status | Details : help <command>"
 
-// help <commande> : texte du tableau 5.2 "help commande / Message a renvoyer" (help help : aucune reponse)
-#define MSG_HELP_PING         "Envoi le message 'Pong!'"
-#define MSG_HELP_ON           "Active le relais AD78"
-#define MSG_HELP_OFF          "Active le relais MRPS"
-#define MSG_HELP_ADVERT       "Envoi un advert"
-#define MSG_HELP_RAW_STATUS   "Affiche l'état des ports GPIO"
-#define MSG_HELP_PASSWD_USER  "Affiche l'aide utilisateur"
-#define MSG_HELP_PASSWD_ADM   "Affiche l'aide administrateur"
-#define MSG_HELP_GET_CTBN     "Affiche l'identité du CTBN"
-#define MSG_HELP_SET_CTBN     "Modifie l'identité du CTBN"
+// ---- help <commande> (help help : aucune reponse)
+#define MSG_HELP_PING           "Renvoie un message"
+#define MSG_HELP_AD78           "Active le relais AD78"
+#define MSG_HELP_MRPS           "Active le relais MRPS"
+#define MSG_HELP_ADVERT         "Envoi un advert"
+#define MSG_HELP_STATUS         "Renvoie l'état actuel"
+#define MSG_HELP_RAW_STATUS     "Récupère les états des ports GPIO"
+#define MSG_HELP_GET_CTBN       "Renvoie l'identité du CTBN"
+#define MSG_HELP_PASSWD_USER    "Modifie le mot de passe utilisateur"
+#define MSG_HELP_PASSWD_ADM     "Modifie le mot de passe administrateur"
+#define MSG_HELP_SET_CTBN       "Modifie l'identité du CTBN"
+#define MSG_HELP_FACTORY_RESET  "Reinitialise les paramètres usine"
+#define MSG_HELP_REBOOT         "Redémarre le système"
 
-// reponses aux commandes (sections 5.3 a 5.10)
+// ---- reponses
 #define MSG_PONG              "Pong !"
-#define MSG_ON_DONE           "OK ; Relais AD78 actif"      // fin de la sequence "on"
-#define MSG_OFF_DONE          "OK ; Relais MRPS actif"      // fin de la sequence "off"
-#define MSG_ALREADY_ON        "déjà ON"
-#define MSG_ALREADY_OFF       "déjà OFF"
-#define MSG_BUSY              "BUSY"
+#define MSG_SEQ_RUNNING       "Séquence en cours ..."
+#define MSG_AD78_ACTIVE       "AD78 actif"
+#define MSG_MRPS_ACTIVE       "MRPS actif"
+#define MSG_STATE_INIT        "Etat initial (aucune séquence)"
+#define MSG_STATE_UNKNOWN     "Etat inconnu"
+#define MSG_ALREADY_AD78      "Etat déjà AD78"
+#define MSG_ALREADY_MRPS      "Etat déjà MRPS"
+#define MSG_BUSY              "Occupé : séquence en cours, commande refusée"
 #define MSG_ADVERT_SENT       "Advert envoyé"
 #define MSG_OK                "OK"
+#define MSG_REBOOTING         "Redémarrage ..."
+#define MSG_FACTORY_DONE      "Les paramètres usine ont été réinitialisés"
 #define MSG_NO_RIGHTS         "Droits insuffisants"
 #define MSG_UNKNOWN_CMD       "Commande inconnue (help)"
 #define MSG_BAD_PASSWD        "Mot de passe invalide (5 à 16 caractères ASCII, sans espace)"
-#define MSG_BAD_CTBN          "Clé invalide (64 caractères hexadécimaux)"
+#define MSG_SAME_PASSWD       "Refusé : les mots de passe adm et user doivent être différents"
+#define MSG_CTBN_NOT_FOUND    "CTBN introuvable (nom, clé 12 hex ou 64 hex d'un contact connu)"
+#define MSG_CTBN_AMBIGUOUS    "Plusieurs contacts correspondent : préciser la clé"
 
-// notifications au CTBN (section 7)
-#define NOTIF_STARTED         "mc_rly_ctrl démarré"
-#define NOTIF_ON_FMT          "ON par %s"
-#define NOTIF_OFF_FMT         "OFF par %s"
-#define NOTIF_ADVERT_FMT      "advert envoyé par %s"
+// ---- notifications au CTBN ; %s = user_id "nom (clé 12 hex)"
+#define NOTIF_STARTED_FMT     "mc_rly_ctrl démarré (%s)"             // %s = cause
 #define NOTIF_BADPW_FMT       "Tentatives répétées mauvais mdp de %s"
+#define NOTIF_AD78_FMT        "Bascule AD78 par %s"
+#define NOTIF_MRPS_FMT        "Bascule MRPS par %s"
+#define NOTIF_ADVERT_FMT      "Advert envoyé par %s"
+#define NOTIF_PWD_USER_FMT    "Mot de passe user modifié par %s"
+#define NOTIF_PWD_ADM_FMT     "Mot de passe adm modifié par %s"
+#define NOTIF_SET_CTBN_FMT    "CTBN modifié par %s : %s"              // 2e %s = nouveau CTBN "nom (clé)"
+#define NOTIF_FACTORY         "Les paramètres usine ont été réinitialisés"
+#define NOTIF_REBOOT_FMT      "mc_rly_ctrl redémarrage demandé par %s"
+
+// ---- causes de demarrage
+#define CAUSE_NORMAL          "normal"
+#define CAUSE_WATCHDOG        "watchdog"
+#define CAUSE_REBOOT          "reboot"
+#define CAUSE_PANIC           "panic"
+#define CAUSE_BROWNOUT        "brownout"
+#define CAUSE_OTHER           "reset"

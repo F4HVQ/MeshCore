@@ -1,8 +1,9 @@
 ; Copier ce fichier a la racine du depot sous le nom platformio.local.ini (ignore par git : ne jamais le versionner).
+; Valeurs FICTIVES : a remplacer. Mots de passe : ASCII sans espace, 5 a 16 caracteres, sensibles a la casse, differents.
 [mc_rly_ctrl_secrets]
 build_flags =
-  -D PASSWD_ADM='"78390"'
-  -D PASSWD_USER='"78000"'
-  -D LATITUDE=48.808860
-  -D LONGITUDE=2.012569
-  -D CTBN='"0abee4478a44e6034addec8b7a27ff695f562217a1d05e2bdd4a542a4a2e457c"'
+  -D RLY_CTRL_PASSWD_ADM='"xxxxx"'
+  -D RLY_CTRL_PASSWD_USER='"yyyyy"'
+  -D RLY_CTRL_LATITUDE=48.0
+  -D RLY_CTRL_LONGITUDE=2.0
+  -D RLY_CTRL_CTBN_PUBKEY='"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'
