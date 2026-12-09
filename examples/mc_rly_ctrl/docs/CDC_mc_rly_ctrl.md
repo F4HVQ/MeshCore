@@ -46,13 +46,13 @@
 
 ## Contexte
 
-| Élément | Valeur |
-| - | - |
-| Nom du projet      | mc_rly_ctrl (MeshCore Relays Controller) |
-| Dépôt de référence | https://github.com/meshcore-dev/meshcore |
-| branche            | main |
-| Exemple de base    | [x] simple_secure_chat / BaseChatMesh |
-| Fork personnel     | https://github.com/F4HVQ/MeshCore |
+| Élément            | Valeur                                                                        |
+| ------------------ | ----------------------------------------------------------------------------- |
+| Nom du projet      | mc_rly_ctrl (MeshCore Relays Controller)                                      |
+| Dépôt de référence | [lien](https://github.com/meshcore-dev/meshcore)                              |
+| branche            | main                                                                          |
+| Exemple de base    | [x] simple_secure_chat / BaseChatMesh                                         |
+| Fork personnel     | [lien](https://github.com/F4HVQ/MeshCore)                                     |
 | Branche            | [relays_controller](https://github.com/F4HVQ/MeshCore/tree/relays_controller) |
 
 ### Objectif
@@ -63,14 +63,14 @@ Piloter l'allumage et l'extinction de 3 équipements de façon séquencée.
 - Equipement 2 "RLY_COAX"
 - Equipement 3 "AD78"
 
-A la récepetion de la commande "ad78", basculer sur l'équipement 3 "AD78" en suivant la séquence :
+A la réception de la commande "ad78", basculer sur l'équipement 3 "AD78" en suivant la séquence :
 1. Eteindre "MRPS"
 2. Attendre 2 secondes
 3. Allumer "RLY_COAX"
 4. Attendre 2 secondes
 5. Allumer "AD78"
 
-A la récepetion de la commande "mrps", basculer sur l'équipement 1 "MRPS" en suivant la séquence :
+A la réception de la commande "mrps", basculer sur l'équipement 1 "MRPS" en suivant la séquence :
 1. Eteindre "AD78"
 2. Attendre 2 secondes
 3. Eteindre "RLY_COAX"
@@ -83,23 +83,23 @@ Les équipements sont dans un batiment inaccessible physiquement (ou très diffi
 
 ## Matériel
 
-| Élément | Référence | Broches utilisées | Remarques |
-| - | - | - | - |
-| Carte MCU/LoRa | [lien](https://heltec.org/project/wifi-lora-32-v3) | par défaut | OLED intégré |
-| Carte relais 4 voies | [lien](https://www.amazon.fr/-/en/Yizhet-Channels-Optocoupler-Compatible-Raspberry/dp/B0BRKBK4YR/) | GPIO [7, 6, 5, 4] | Logique : [ ] active HIGH  [x] active LOW |
-| Convertisseur 3,3 V / 5 V | [lien](https://www.amazon.co.uk/EPLZON-Converter-Bi-Directional-Compatible-Raspberry/dp/B09R1QG957/) | | bi-directionnel |
+| Élément                   | Référence                                                                                            | Broches utilisées | Remarques                                 |
+| ------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------- | ----------------------------------------- |
+| Carte MCU/LoRa            | [lien](https://heltec.org/project/wifi-lora-32-v3)                                                   | par défaut        | OLED intégré                              |
+| Carte relais 4 voies      | [lien](https://www.amazon.fr/-/en/Yizhet-Channels-Optocoupler-Compatible-Raspberry/dp/B0BRKBK4YR/)   | GPIO [7, 6, 5, 4] | Logique : [ ] active HIGH  [x] active LOW |
+| Convertisseur 3,3 V / 5 V | [lien](https://www.amazon.co.uk/EPLZON-Converter-Bi-Directional-Compatible-Raspberry/dp/B09R1QG957/) |                   | bi-directionnel                           |
 
 ## Paramètres MeshCore (preset)
 
-| Paramètre                  | Valeur |
-| -------------------------- | ------ |
-| Région / bande             | EU868 |
-| Preset                     | EU/UK 868 |
-| Fréquence (MHz)            | |
-| SF / BW / CR               | 8 / / 8 |
-| Puissance TX (dBm)         | 22 |
-| Nom du nœud                | `MC_NAME` |
-| Hash Prefix	               | 2-byte |
+| Paramètre          | Valeur    | Remarques |
+| ------------------ | --------- | --------- |
+| Région / bande     | EU868     |           |
+| Preset             | EU/UK 868 |           |
+| Fréquence (MHz)    |           |           |
+| SF / BW / CR       | 8 / / 8   |           |
+| Puissance TX (dBm) | 22        |           |
+| Nom du nœud        | `MC_NAME` |           |
+| Hash Prefix	       | 2         | 2-bytes   |
 
 ## Paramètres de compilation
 
@@ -107,36 +107,44 @@ Les équipements sont dans un batiment inaccessible physiquement (ou très diffi
 
 non versionné
 
-| Paramètre              | Valeur par défaut | Modifiable par radio ? | Remarques |
-| ---------------------- | ----------------- | ---------------------- | --------- |
-| `rly_ctrl_passwd_adm`  | xxxxx             | oui                    | Mot de passe initial. Pourra être modifié par une commande ; ASCII, sans espace ; casse : senssible ; min = 5 ; max = 16 |
-| `rly_ctrl_passwd_user` | yyyyy             | oui                    | Mot de passe initial. Pourra être modifié par une commande ; ASCII, sans espace ; casse : senssible ; min = 5 ; max = 16 |
-| `rly_ctrl_latitude`    | 48.0              | non                    | Latitude de la position du noeud |
-| `rly_ctrl_longitude`   | 2.0               | non                    | Longitude de la position du noeud |
+| Paramètre              | Valeur par défaut | Modifiable par radio ? | Remarques                                                                                                                |
+| ---------------------- | ----------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `rly_ctrl_passwd_adm`  | xxxxx             | oui                    | Mot de passe initial. Pourra être modifié par une commande ; ASCII, sans espace ; casse : sensible ; min = 5 ; max = 16 |
+| `rly_ctrl_passwd_user` | yyyyy             | oui                    | Mot de passe initial. Pourra être modifié par une commande ; ASCII, sans espace ; casse : sensible ; min = 5 ; max = 16 |
+| `rly_ctrl_latitude`    | 48.0              | non                    | Latitude de la position du noeud                                                                                         |
+| `rly_ctrl_longitude`   | 2.0               | non                    | Longitude de la position du noeud                                                                                        |
 | `ctbn_pubkey`          | aaaa...aaaa       | oui                    | clé publique 64 hex ; Il s'agit d'un autre noeud MeshCore à qui il faut tenir au courant; C'est un poste de supervision qui reçoit les notifications |
 
 Les 2 mots de passe : `rly_ctrl_passwd_adm` et `rly_ctrl_passwd_user` ne peuvent pas être identiques
 
 ### `platformio.ini`
 
-| Paramètre                            | Valeur            | Remarques     |
-| ------------------------------------ | ----------------- | ------------- |
-| `MC_NAME`                            | FR78 BDRC TESTRLY |               |
-| `MC_FREQ`                            |                   | MHz           |
-| `MC_SF`                              | 8                 | Spreed Factor |
-| `MC_BW`                              |                   | Bandwidth     |
-| `MC_CR`                              | 8                 | Coding Rate   |
-| `MC_HASH_PREFIX`                     | 2-bytes           |               |
-| `MC_FLOOD_ADVERT_INTERVAL_H`         | 6                 | heure         |
-| `MC_ADVERT_WITH_LOCATION`            | false             |               |
-| `MC_PWR`                             | 22                | dbm           |
-| `MC_MAX_CONTACTS`                    | 100               | |
-| Broches GPIO de sortie (ordre 1 à 4) | 7, 6, 5, 4        | |
-| `RLY_ACTIVE_LOW`                     | true              | |
+| Paramètre                            | Valeur            | Remarques                                                                               |
+| ------------------------------------ | ----------------- | --------------------------------------------------------------------------------------- |
+| `MC_NAME`                            | FR78 BDRC TESTRLY |                                                                                         |
+| `MC_FREQ`                            |                   | MHz                                                                                     |
+| `MC_SF`                              | 8                 | Spread Factor                                                                           |
+| `MC_BW`                              |                   | Bandwidth                                                                               |
+| `MC_CR`                              | 8                 | Coding Rate                                                                             |
+| `MC_HASH_PREFIX`                     | 2-bytes           |                                                                                         |
+| `MC_FLOOD_ADVERT_INTERVAL_H`         | 6                 | heure                                                                                   |
+| `MC_ADVERT_WITH_LOCATION`            | false             | Envoyer la position dans l'advert                                                       |
+| `MC_PWR`                             | 22                | dBm                                                                                     |
+| ------------------------------------ | ----------------- | --------------------------------------------------------------------------------------- |
+| `MC_MAX_FAVORITES`                   | 50                | Nombre maximum de favoris, CTBN compris                                                 |
+| `MC_MAX_CONCTACTS`                   | 100               | Nombre maximum de contacts temporaires                                                  |
+| ------------------------------------ | ----------------- | --------------------------------------------------------------------------------------- |
+| Broches GPIO de sortie (ordre 1 à 4) | 7, 6, 5, 4        |                                                                                         |
+| `RLY_ACTIVE_LOW`                     | true              |                                                                                         |
+| `RLY_GPIO_HOLD`                      | true              |                                                                                         |
 | `RLY_SEQ_INIT`                       | `7:0,6:0,5:0,4:0` | Etat initial ; format `broche:niveau`, dans l'ordre ; niveau logique, 1 = relais excité |
-| `RLY_SEQ_AD78`                       | `7:0,6:1,5:1,4:0` | format `broche:niveau`, dans l'ordre ; niveau logique, 1 = relais excité |
-| `RLY_SEQ_MRPS`                       | `5:0,6:0,7:1,4:0` | format `broche:niveau`, dans l'ordre ; niveau logique, 1 = relais excité |
-| `RLY_SEQ_DELAY_MS`                   | 2000              | milliseconde |
+| `RLY_SEQ_AD78`                       | `7:0,6:1,5:1,4:0` | format `broche:niveau`, dans l'ordre ; niveau logique, 1 = relais excité                |
+| `RLY_SEQ_MRPS`                       | `5:0,6:0,7:1,4:0` | format `broche:niveau`, dans l'ordre ; niveau logique, 1 = relais excité                |
+| `RLY_SEQ_DELAY_MS`                   | 2000              | milliseconde                                                                            |
+| `RLY_PRG_FACTORY_RESET`              | true              |                                                                                         |
+| ------------------------------------ | ----------------- | --------------------------------------------------------------------------------------- |
+| `WDT_TIMEOUT_S`                      | 30                | secondes ; le timeout du watchdog                                                       |
+| `SCREEN_TIMEOUT_S`                   | 120               | secondes ; le délais avant extinction de l'écran                                        |
 
 La carte relais dispose de 4 relais. Seuls 3 sont utilisés. Le 4ème est toujours à OFF.
 
@@ -147,7 +155,7 @@ Les mots de passe et le CTBN sont modifiables par radio, donc stockés en flash.
 
 ## Commandes radio
 
-Tous les messages s'effectuent par l'intermédiaires de messages privés MC
+Tous les messages s'effectuent par l'intermédiaire de messages privés MC
 
 ### Grammaire
 
@@ -194,23 +202,24 @@ si `rly_ctrl_passwd_user` :
 
 Renvoie le message suivant :
 
-| help commande       | Message à renvoyer            | Remarques |
-| ------------------- | ----------------------------- | --------- |
-| help                | ``                            | Rien      |
-| ping                | `Renvoie un message`          |
-| ------------------- | ----------------------------- | --------- |
-| ad78                | `Active le relais AD78`       |
-| mrps                | `Active le relais MRPS`       |
-| advert              | `Envoi un advert`             |
-| get status          | `Renvoie l'état actuel`       | relais : AD78 ou MRPS |
-| ------------------- | ----------------------------- | --------- |
-| get raw_status      | `Récupère les états des ports GPIO` |
-| get ctbn            | `Renvoie l'identité du CTBN` |
-| set passwd user ... | `Modifie le mot de passe utilisateur` |
-| set passwd adm ...  | `Modifie le mot de passe administrateur` |
-| set ctbn ...        | `Modifie l'identité du CTBN` |
-| factory_reset       | `Reinitialise les paramètres usine` |
-| reboot              | `Redémarre le système` |
+| help commande       | Message à renvoyer                       | Remarques |
+| ------------------- | ---------------------------------------- | --------- |
+| help                | ``                                       | Rien      |
+| ping                | `Renvoie un message`                     |           |
+| ------------------- | ---------------------------------------- | --------- |
+| ad78                | `Bascule sur AD78 (coupe MRPS)`          |           |
+| mrps                | `Bascule sur MRPS (coupe AD78)`          |           |
+| advert              | `Envoie un advert`                       |           |
+| get status          | `Renvoie l'état actuel`                  |           |
+| ------------------- | ---------------------------------------- | --------- |
+| get raw_status      | `Récupère les états des ports GPIO`      |           |
+| get ctbn            | `Renvoie l'identité du CTBN`             |           |
+| set passwd user ... | `Modifie le mot de passe utilisateur`    |           |
+| set passwd adm ...  | `Modifie le mot de passe administrateur` |           |
+| set ctbn ...        | `Modifie l'identité du CTBN`             |           |
+| ------------------- | ---------------------------------------- | --------- |
+| factory_reset       | `Réinitialise les paramètres usine`      |           |
+| reboot              | `Redémarre le système`                   |           |
 
 #### ping
 
@@ -230,7 +239,7 @@ Envoyer le message suivant `Pong !`
 
 #### advert
 
-Envoi un flood advert
+Envoie un flood advert
 
 #### get status
 
@@ -239,14 +248,12 @@ Si la dernière séquence effectuée était `mrps`, envoyer le message `MRPS act
 
 #### get raw_status
 
-Récupère l'état des ports GPIO et renvoie le message :
-`1:G7 etat ; 2:G6 etat ; 3:G5 etat ; 4:G4 etat`
+Récupère l'état des ports GPIO et renvoie le message `1:G7 etat ; 2:G6 etat ; 3:G5 etat ; 4:G4 etat`
 avec `etat`, correspondant à l'état actuel du port
 
 #### get ctbn
 
-Récupère l'identité du CTBN (le nom et la clé (12 caractères hex)), envoi le message :
-`CTBN : nom (clé)`
+Récupère l'identité du CTBN (le nom et la clé (12 caractères hex)), envoie le message `CTBN : nom (clé)`
 
 #### set passwd user args
 
@@ -254,7 +261,7 @@ Modifie le mot de passe utilisateur avec celui spécifié en argument `args`
 Suite à l'execution de la modification, envoyer le message `OK`
 
 - Stockage en flash en clair
-- Les 2 mot de passe : `rly_ctrl_passwd_adm`, `rly_ctrl_passwd_user` ne peuvent pas être identique
+- Les 2 mot de passe : `rly_ctrl_passwd_adm`, `rly_ctrl_passwd_user` ne peuvent pas être identiques
 
 #### set passwd adm args
 
@@ -262,7 +269,7 @@ Modifie le mot de passe administrateur avec celui spécifié en argument `args`
 Suite à l'execution de la modification, envoyer le message `OK`
 
 - Stockage en flash en clair
-- Les 2 mot de passe : `rly_ctrl_passwd_adm`, `rly_ctrl_passwd_user` ne peuvent pas être identique
+- Les 2 mot de passe : `rly_ctrl_passwd_adm`, `rly_ctrl_passwd_user` ne peuvent pas être identiques
 
 #### set ctbn args
 
@@ -271,9 +278,8 @@ Modifie l'identité du CTBN avec celui spécifié par `args`.
 
 #### factory_reset
 
-Reinitialise les paramètres `rly_ctrl_passwd_adm`, `rly_ctrl_passwd_user` et `ctbn_pubkey` avec les valeurs spécifiées dans le fichier platformio.local.ini
-
-Commande ne nécessitant pas de mot de passe et uniquement valide de la part du CTBN
+Réinitialise les paramètres `rly_ctrl_passwd_adm`, `rly_ctrl_passwd_user` et `ctbn_pubkey` avec les valeurs spécifiées dans le fichier platformio.local.ini
+`factory_reset` est aussi accepté **sans mot de passe** quand il vient du CTBN (message réduit à `factory_reset`). C'est le moyen de récupération à distance.
 
 #### reboot
 
@@ -283,19 +289,20 @@ Redémarre le système
 
 ### Contacts
 
-- Je ne veux pas gérer une liste blanche manuellement
+Une seule notion : les **favoris MeshCore** (`flags & 0x01`) sont le CTBN et les contacts ayant fourni un mot de passe valide.
 
-- Ajout automatique des contacts à réception d'advert dans une liste temporaire et nombre maximum de contacts `MC_MAX_CONTACTS`.
-  Pour pouvoir envoyer/recevoir des messages privés
-  Liste réinitialisée au démarrage
-  L'avant dernier écrase le dernier
-
-- Ajout automatique des contacts dans une liste blanche dès qu'un mot de passe est correct et nombre maximum de contacts `MC_MAX_CONTACTS`.
-  L'avant dernier écrase le dernier
+- Contact temporaire
+  ajouté automatiquement à réception d'un advert (type chat). Non conservé : vide à chaque démarrage.
+  Au plus `MC_MAX_CONCTACTS`. Au delà, le contact le plus anciens est effacé
+- Favori
+  Au plus `MC_MAX_FAVORITES`. Au-delà, le favori le plus ancien (hors CTBN) redevient un contact ordinaire.
+  L'ancienneté est `lastmod`, mis à jour à chaque authentification valide (un advert le met aussi à jour).
+- Les favoris sont conservés en flash (`/favorites`, sauvegarde au plus toutes les 30 s).
+- Les anciens fichiers `/contacts` et `/whitelist` sont supprimés au premier démarrage : chaque utilisateur doit renvoyer un advert une fois, et le CTBN s'appelle `CTBN` jusqu'à son prochain advert.
 
 ### Horloge
 
-Sauvegarder périodiquement l'heure en flash, puis l'avancer avec l'horodatage des messages authentifiés reçus.
+Sauvegarder périodiquement l'heure en flash, puis l'avancer avec l'horodatage des messages authentifiés reçus. Ne pas dépasser 15 minutes.
 
 ### Anti-rejeu
 
@@ -303,25 +310,30 @@ Le dernier horodatage de chaque correspondant doit être persisté en flash. Sin
 
 ## Séquences GPIO
 
+- Le délai `RLY_SEQ_DELAY_MS` ne s'applique qu'après un changement effectif d'un relais : une étape sans effet (relais déjà dans l'état voulu, relais 4) est immédiate.
+- La cible (`ad78` ou `mrps`) est mémorisée en flash **avant** la séquence, et l'état des 4 relais après chaque étape.
+
 ### Etat initial
 
-Les 4 relais sont à l'état OFF. `RLY_SEQ_INIT`
+- Premier démarrage (flash vide) : `RLY_SEQ_INIT`, aucune séquence jouée.
 
 ### Redémarrage
 
 Mémoriser le dernier état. Au redémarrage suivant, rejouer la séquence complète.
+- Mise sous tension ou brownout : les relais partent de `RLY_SEQ_INIT` (tous OFF) puis la séquence est rejouée.
+- Reset logiciel, `reboot` ou watchdog : les broches sont maintenues par `gpio_hold_en` (`RLY_GPIO_HOLD=1`). Le firmware reprend l'état mémorisé sans impulsion, et le rejeu ne change rien.
 
 ### ad78
 
-A la récepetion de la commande "ad78", effectuer jouer la séquence `RLY_SEQ_AD78`
+A la réception de la commande "ad78", jouer la séquence `RLY_SEQ_AD78`
 
 ### mrps
 
-A la récepetion de la commande "ad78", effectuer jouer la séquence `RLY_SEQ_MRPS`
+A la réception de la commande "mrps", jouer la séquence `RLY_SEQ_MRPS`
 
 ### divers
 
-- Si une commande arrive lors de l'execution d'une séquence (ad78, mrps, advert), la refuser.
+- Pendant une séquence, `ad78`, `mrps`, `advert` et `reboot` sont refusées (`Occupé : séquence en cours, commande refusée`).
 - Les séquences "ad78" et "mrps" sont-elles interruptibles ? non
 - Si la commande "ad78" est reçue alors que l'état est déjà AD78, ignorer + répondre `Etat déjà AD78`
 - Si la commande "mrps" est reçue alors que l'état est déjà MRPS, ignorer + répondre `Etat déjà MRPS`
@@ -330,7 +342,7 @@ A la récepetion de la commande "ad78", effectuer jouer la séquence `RLY_SEQ_MR
 
 | commande                      | Notifier le CTBN ? | Message envoyé                               | Remarques                  |
 | ----------------------------- | ------------------ | -------------------------------------------- | ---------------------------|
-| Démarrage du système          | oui                | `mc_rly_ctrl démarré ({cause})`              | cause : normal ou watchdog |
+| Démarrage du système          | oui                | `mc_rly_ctrl démarré ({cause})`              | cause : normal, watchdog, reboot, panic ou brownout |
 | Compteur mauvais mot de passe | oui                | `Tentatives répétées mauvais mdp de user_id` |                            |
 | ----------------------------- | ------------------ | -------------------------------------------- | ---------------------------|
 | help                          | non                |                                              |                            |
@@ -343,35 +355,38 @@ A la récepetion de la commande "ad78", effectuer jouer la séquence `RLY_SEQ_MR
 | ----------------------------- | ------------------ | -------------------------------------------- | ---------------------------|
 | get raw_status                | non                |                                              |                            |
 | get ctbn                      | non                |                                              |                            |
-| set passwd user ...           | oui                | `todo`                                       |                            |
-| set passwd adm ...            | oui                | `todo`                                       |                            |
-| set ctbn ...                  | oui                | `todo`                                       |                            |
+| set passwd user ...           | oui                | `Mot de passe user modifié par user_id`      |                            |
+| set passwd adm ...            | oui                | `Mot de passe adm modifié par user_id`       |                            |
+| set ctbn ...                  | oui                | `CTBN modifié par user_id ; nouveau CTBN`    |                            |
+| ----------------------------- | ------------------ | -------------------------------------------- | ---------------------------|
 | factory_reset                 | oui                | `Les paramètres usine ont été réinitialisés` |                            |
-| reboot                        | oui                | `mc_rly_ctrl redémarré par user_id`                      |                            |
+| reboot                        | oui                | `mc_rly_ctrl redemandé par user_id`          |                            |
 
 - Si l'expéditeur de la commande est le CTBN : pas de doublon oui
 - Que faire si le CTBN est injoignable : réessayer le 1er envoi direct, puis en flood
-- `user_id` est l'identité du noeud qui a énvoyé une commande; Afficher le nom + la clé publique (12 caractères hex)
+- `user_id` est l'identité du noeud qui a envoyé une commande; Afficher le nom + la clé publique (12 caractères hex)
 
 ## Adverts
 
 - `flood_advert` au démarrage : oui
 - `flood_advert` périodique délais = `MC_FLOOD_ADVERT_INTERVAL_H`
 - Commande `advert` : flood
-- Contenu de l'advert (nom, position GPS) : avec position définie par les paramètres `rly_ctrl_latitude`/`rly_ctrl_longitude`
+- Contenu de l'advert :
+  Si `MC_ADVERT_WITH_LOCATION` == true envoyer nom (`MC_NAME`) + position GPS (`rly_ctrl_latitude`/`rly_ctrl_longitude`)
+  Sinon uniquement envoyer nom (`MC_NAME`)
 
 ## Affichage OLED (128×64)
 
-| Zone          | Contenu |
-| ------------- | ------- |
-| Ligne 1       | `MC_NAME` à gauche, statut à droite (ex : OK / BUSY) |
-| Zone centrale | 4 cases (n°, GPIO, ON/OFF) ; case pleine = ON |
-| Ligne basse   | dernière action : `user_id action` |
+| Zone          | Contenu                                              | Remarques                                                        |
+| ------------- | ---------------------------------------------------- | ---------------------------------------------------------------- |
+| Ligne 1       | `MC_NAME` à gauche, statut à droite (ex : OK / BUSY) |                                                                  |
+| Zone centrale | 4 cases (n°, GPIO, ON/OFF) ; case pleine = ON        |                                                                  |
+| Ligne basse   | dernière action : `user_id action`                   | Affiche uniquement le nom. Si il dépasse, le tronquer avec `...` |
 
 Mise en veille après 120 s, réveil à chaque événement
 
 Maquette souhaitée :
-Les états indiqués (ON et OFF) sont à titre indicatifs
+Les états indiqués (ON et OFF) sont à titre illustratif. Afficher les états correspondant des relais.
 ```
 ┌───────────────────────────────────┐
 | MC_NAME                           |
@@ -390,7 +405,7 @@ Les états indiqués (ON et OFF) sont à titre indicatifs
 
 - **Watchdog matériel** Ajouter un watchdog
 - **Rejeu.** Rejeter tout message dont l'horodatage n'est pas strictement supérieur au précédent du correspondant
-- **Mot de passe.** Ne jamais répondre à un message sans mot de passe valide. Pas de réponse (pas d'oracle). Compter les échecs et de n'en notifier le CTBN qu'en cas de répétition (>=5).
+- **Récupération en cas d'oubli ou de typo.** Un appui long (3 secondes) sur le bouton PRG pour revenir aux valeurs par défaut.
 
 ## Livrable
 

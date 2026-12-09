@@ -8,16 +8,16 @@
 
 // ---- help <commande> (help help : aucune reponse)
 #define MSG_HELP_PING           "Renvoie un message"
-#define MSG_HELP_AD78           "Active le relais AD78"
-#define MSG_HELP_MRPS           "Active le relais MRPS"
-#define MSG_HELP_ADVERT         "Envoi un advert"
+#define MSG_HELP_AD78           "Bascule sur AD78 (coupe MRPS)"
+#define MSG_HELP_MRPS           "Bascule sur MRPS (coupe AD78)"
+#define MSG_HELP_ADVERT         "Envoie un advert"
 #define MSG_HELP_STATUS         "Renvoie l'état actuel"
 #define MSG_HELP_RAW_STATUS     "Récupère les états des ports GPIO"
 #define MSG_HELP_GET_CTBN       "Renvoie l'identité du CTBN"
 #define MSG_HELP_PASSWD_USER    "Modifie le mot de passe utilisateur"
 #define MSG_HELP_PASSWD_ADM     "Modifie le mot de passe administrateur"
 #define MSG_HELP_SET_CTBN       "Modifie l'identité du CTBN"
-#define MSG_HELP_FACTORY_RESET  "Reinitialise les paramètres usine"
+#define MSG_HELP_FACTORY_RESET  "Réinitialise les paramètres usine"
 #define MSG_HELP_REBOOT         "Redémarre le système"
 
 // ---- reponses
@@ -49,9 +49,9 @@
 #define NOTIF_ADVERT_FMT      "Advert envoyé par %s"
 #define NOTIF_PWD_USER_FMT    "Mot de passe user modifié par %s"
 #define NOTIF_PWD_ADM_FMT     "Mot de passe adm modifié par %s"
-#define NOTIF_SET_CTBN_FMT    "CTBN modifié par %s : %s"              // 2e %s = nouveau CTBN "nom (clé)"
+#define NOTIF_SET_CTBN_FMT    "CTBN modifié par %s ; %s"              // 2e %s = nouveau CTBN "nom (clé)"
 #define NOTIF_FACTORY         "Les paramètres usine ont été réinitialisés"
-#define NOTIF_REBOOT_FMT      "mc_rly_ctrl redémarrage demandé par %s"
+#define NOTIF_REBOOT_FMT      "mc_rly_ctrl redémarré par %s"
 
 // ---- causes de demarrage
 #define CAUSE_NORMAL          "normal"

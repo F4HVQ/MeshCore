@@ -4,7 +4,7 @@ Firmware MeshCore (base `simple_secure_chat` / `BaseChatMesh`) pour Heltec WiFi 
 
 ## Compilation et flashage
 
-1. Appliquer le patch sur la branche `relays_controller` : `git apply mc_rly_ctrl_v2.patch`
+1. Appliquer le patch sur la branche `relays_controller` : `git apply mc_rly_ctrl_v3.patch`
 2. `cp examples/mc_rly_ctrl/platformio.local.ini.example platformio.local.ini`, puis renseigner les mots de passe, la position et la clé publique du CTBN (fichier ignoré par git).
 3. `pio run -e mc_rly_ctrl_heltec_v3` puis `pio run -e mc_rly_ctrl_heltec_v3 -t upload`
 
@@ -17,7 +17,7 @@ Tests de la logique, sur PC, sans PlatformIO :
 
 | Fichier | Rôle |
 |---|---|
-| `main.cpp` | Liaison MeshCore, OLED, flash (NVS, SPIFFS), relais, watchdog, notifications CTBN |
+| `main.cpp` | Liaison MeshCore, OLED, flash (NVS, SPIFFS), relais, watchdog, notifications CTBN, commandes de test (`MRC_TEST`) |
 | `MrcLogic.h` | Logique pure : grammaire, droits, séquences, anti-rejeu, compteur d'échecs, file de notifications |
 | `MrcMessages.h` | Tous les textes envoyés (réponses, `help`, notifications) |
 | `MrcConfig.h` | Paramètres de compilation, valeurs par défaut et contrôles |
@@ -56,10 +56,32 @@ Pendant une séquence, `ad78`, `mrps`, `advert` et `reboot` sont refusées (`Occ
 
 ## Contacts
 
-- Liste temporaire : contacts ajoutés automatiquement à réception d'un advert (type chat). Elle n'est pas conservée : elle est vide à chaque démarrage. Table pleine : le plus ancien contact non protégé est écrasé.
-- Liste blanche : tout contact qui envoie un mot de passe valide y entre (au plus `MC_MAX_CONTACTS`, le plus ancien est sorti). Elle est conservée en flash (`/whitelist`) avec le CTBN. Ces contacts sont protégés contre l'écrasement.
-- La table MeshCore (`MAX_CONTACTS=201`) contient les deux listes et le CTBN.
-- L'ancien fichier `/contacts` (v1) est supprimé au premier démarrage. Après la mise à jour, chaque utilisateur doit s'annoncer (advert) une fois, et le CTBN s'appelle `CTBN` jusqu'à son prochain advert.
+Une seule notion : les **favoris MeshCore** (`flags & 0x01`) sont le CTBN et les contacts ayant fourni un mot de passe valide.
+
+- Contact temporaire : ajouté automatiquement à réception d'un advert (type chat). Non conservé : vide à chaque démarrage. Au plus `MC_MAX_CONTACTS` (100) ; au-delà, le plus ancien (`lastmod`) est effacé. Le CDC écrit `MC_MAX_CONCTACTS` (faute de frappe) : les deux orthographes sont acceptées.
+- Favori : jamais écrasé par MeshCore. Au plus `MC_MAX_FAVORITES` (50, CTBN compris). Au-delà, le favori le plus ancien (hors CTBN) redevient un contact ordinaire (donc temporaire, soumis au plafond ci-dessus). L'ancienneté est `lastmod`, mis à jour à chaque authentification valide (un advert le met aussi à jour).
+- Les favoris sont conservés en flash (`/favorites`, sauvegarde au plus toutes les 30 s).
+- Table MeshCore : `MAX_CONTACTS=150` (≥ `MC_MAX_FAVORITES` + `MC_MAX_CONTACTS`, vérifié par `static_assert`).
+- Les anciens fichiers `/contacts` et `/whitelist` sont supprimés au premier démarrage : chaque utilisateur doit renvoyer un advert une fois, et le CTBN s'appelle `CTBN` jusqu'à son prochain advert.
+
+## Advert
+
+Flood au démarrage, toutes les `MC_FLOOD_ADVERT_INTERVAL_H` heures et sur commande `advert`. Avec `MC_ADVERT_WITH_LOCATION=false` (défaut) seul le nom est envoyé ; avec `true`, la position `RLY_CTRL_LATITUDE` / `RLY_CTRL_LONGITUDE` est ajoutée (ces deux paramètres ne sont alors obligatoires que dans ce cas).
+
+## Environnement de test
+
+`pio run -e mc_rly_ctrl_heltec_v3_test -t upload` (jamais en production). Limites réduites : 3 favoris, 3 temporaires, table de 6. Commandes (mot de passe admin) :
+
+| Commande | Effet |
+|---|---|
+| `test wdt` | répond, puis bloque `loop()` 3 s plus tard : reset watchdog attendu ~30 s après (`mc_rly_ctrl démarré (watchdog)`) |
+| `test panic` | plantage volontaire : cause `panic` |
+| `test fill tmp N` | ajoute N faux contacts temporaires |
+| `test fill fav N` | ajoute N faux favoris (authentifiés) |
+| `get contacts` | `fav 2/3 \| tmp 3/3 \| table 5/6` |
+| `get contacts all` | liste `C` (CTBN), `F` (favori), `T` (temporaire) avec nom et 4 hex de clé |
+
+Scénarios : `test fill tmp 10` (temporaires plafonnés à 3, CTBN conservé) ; `test fill fav 5` (favoris plafonnés à 3, le plus ancien redevient temporaire puis est effacé) ; `reboot` puis `get contacts all` (temporaires vides, favoris restaurés) ; un vrai téléphone qui envoie un mot de passe valide entre en favori et fait sortir le plus ancien.
 
 ## Notifications au CTBN
 
@@ -76,7 +98,7 @@ Premier envoi direct (si le chemin est connu), puis réessais en flood. Au plus 
 
 ## Horloge
 
-La Heltec V3 n'a pas de RTC et MeshCore fait rejeter un advert dont l'horodatage n'est pas plus récent que le précédent. Le firmware avance donc son horloge sur l'horodatage des messages authentifiés, la sauvegarde en flash toutes les 10 minutes et repart au démarrage de cette valeur + 15 minutes.
+La Heltec V3 n'a pas de RTC et MeshCore fait rejeter un advert dont l'horodatage n'est pas plus récent que le précédent. Le firmware avance donc son horloge sur l'horodatage des messages authentifiés, la sauvegarde en flash toutes les 10 minutes et repart au démarrage de cette valeur + 15 minutes. Chaque message authentifié fait avancer l'horloge de 15 minutes au plus (`CLOCK_MAX_ADVANCE_S`) : un horodatage très en avance ne peut donc pas la décaler d'un coup.
 
 ## Limites connues
 

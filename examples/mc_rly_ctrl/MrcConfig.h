@@ -27,11 +27,23 @@
 #ifndef RLY_CTRL_PASSWD_USER
   #error "RLY_CTRL_PASSWD_USER non defini : renseigner platformio.local.ini"
 #endif
-#ifndef RLY_CTRL_LATITUDE
-  #error "RLY_CTRL_LATITUDE non defini : renseigner platformio.local.ini"
+#ifndef MC_ADVERT_WITH_LOCATION
+  #define MC_ADVERT_WITH_LOCATION false    // true : la position est envoyee dans l'advert (latitude/longitude requises)
 #endif
-#ifndef RLY_CTRL_LONGITUDE
-  #error "RLY_CTRL_LONGITUDE non defini : renseigner platformio.local.ini"
+#if MC_ADVERT_WITH_LOCATION
+  #ifndef RLY_CTRL_LATITUDE
+    #error "RLY_CTRL_LATITUDE non defini : requis car MC_ADVERT_WITH_LOCATION est vrai (platformio.local.ini)"
+  #endif
+  #ifndef RLY_CTRL_LONGITUDE
+    #error "RLY_CTRL_LONGITUDE non defini : requis car MC_ADVERT_WITH_LOCATION est vrai (platformio.local.ini)"
+  #endif
+#else
+  #ifndef RLY_CTRL_LATITUDE
+    #define RLY_CTRL_LATITUDE 0.0
+  #endif
+  #ifndef RLY_CTRL_LONGITUDE
+    #define RLY_CTRL_LONGITUDE 0.0
+  #endif
 #endif
 #ifndef RLY_CTRL_CTBN_PUBKEY
   #error "RLY_CTRL_CTBN_PUBKEY (cle publique, 64 hex) non defini : renseigner platformio.local.ini"
@@ -65,8 +77,18 @@
 #ifndef MC_FLOOD_ADVERT_INTERVAL_H
   #define MC_FLOOD_ADVERT_INTERVAL_H 6     // heures
 #endif
+// Le CDC ecrit MC_MAX_CONCTACTS (faute de frappe) : les deux orthographes sont acceptees.
+#if !defined(MC_MAX_CONTACTS) && defined(MC_MAX_CONCTACTS)
+  #define MC_MAX_CONTACTS MC_MAX_CONCTACTS
+#endif
 #ifndef MC_MAX_CONTACTS
-  #define MC_MAX_CONTACTS 100              // taille de chaque liste (temporaire, blanche)
+  #define MC_MAX_CONTACTS 100              // nombre maximum de contacts temporaires
+#endif
+#ifndef MC_MAX_FAVORITES
+  #define MC_MAX_FAVORITES 50              // nombre maximum de favoris, CTBN compris
+#endif
+#if MC_MAX_FAVORITES < 1 || MC_MAX_CONTACTS < 1
+  #error "MC_MAX_FAVORITES et MC_MAX_CONTACTS doivent valoir au moins 1"
 #endif
 
 // ---- Relais
@@ -102,6 +124,9 @@
 #endif
 #ifndef WDT_TIMEOUT_S
   #define WDT_TIMEOUT_S 30                 // watchdog materiel (task watchdog ESP32)
+#endif
+#ifndef CLOCK_MAX_ADVANCE_S
+  #define CLOCK_MAX_ADVANCE_S 900          // avance maximale de l'horloge par message authentifie (15 min)
 #endif
 #ifndef OUT_SPACING_MS
   #define OUT_SPACING_MS 1000              // delai minimal entre deux messages emis

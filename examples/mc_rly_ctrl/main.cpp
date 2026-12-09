@@ -19,11 +19,12 @@
 #include <helpers/ui/SSD1306Display.h>
 #include <target.h>
 
-// La table des contacts de BaseChatMesh contient la liste temporaire, la liste blanche et le CTBN.
-// MAX_CONTACTS doit etre defini globalement (build_flags) car BaseChatMesh.cpp est compile a part.
+// Table des contacts de BaseChatMesh : favoris MeshCore (CTBN + contacts authentifies, au plus MC_MAX_FAVORITES)
+// et contacts temporaires (au plus MC_MAX_CONTACTS). MAX_CONTACTS doit etre defini globalement (build_flags)
+// car BaseChatMesh.cpp est compile a part.
 #include <helpers/BaseChatMesh.h>
-static_assert(MAX_CONTACTS >= 2 * MC_MAX_CONTACTS + 1,
-              "MAX_CONTACTS (build_flags) doit valoir au moins 2 x MC_MAX_CONTACTS + 1");
+static_assert(MAX_CONTACTS >= MC_MAX_FAVORITES + MC_MAX_CONTACTS,
+              "MAX_CONTACTS (build_flags) doit valoir au moins MC_MAX_FAVORITES + MC_MAX_CONTACTS");
 
 #include "MrcLogic.h"
 
@@ -41,8 +42,8 @@ static_assert(MAX_CONTACTS >= 2 * MC_MAX_CONTACTS + 1,
 #define REBOOT_MIN_WAIT_MS       2000UL         // laisse partir la reponse "Redemarrage ..."
 #define REBOOT_MAX_WAIT_MS       20000UL        // au plus : attente de l'ACK de la notification CTBN
 
-#define WL_FILE    "/whitelist"
-#define WL_MAGIC   0x3157524DUL                 // "MRW1"
+#define FAV_FILE   "/favorites"
+#define FAV_MAGIC  0x3146524DUL                 // "MRF1"
 
 // ---------------------------------------------------------------- etat global
 static mrc::Relays relays = {{RLY_PINS}, {0, 0, 0, 0}};
@@ -190,7 +191,7 @@ static const char* resetCause(esp_reset_reason_t r, bool& soft) {
 // ---------------------------------------------------------------- application
 class CrdMesh : public BaseChatMesh {
   FILESYSTEM* _fs;
-  bool contactsDirty = false;
+  bool contactsDirty = false, trimTemps = false;
   unsigned long lastContactsSave = 0, lastClockSave = 0;
 
   // notification CTBN en attente d'ACK (minuterie propre : celle de BaseChatMesh est partagee avec les reponses)
@@ -205,60 +206,90 @@ class CrdMesh : public BaseChatMesh {
   struct Sender { uint8_t key[PUB_KEY_SIZE]; char name[32]; char uid[48]; bool isCtbn; };
   struct Pending { bool active; bool hasRequester; uint8_t target; Sender who; } pending = {};
 
-  // ---- liste blanche : contacts ayant fourni un mot de passe valide (persistee, MC_MAX_CONTACTS au plus)
-  struct WlEntry { bool used; uint8_t key[PUB_KEY_SIZE]; uint32_t lastAuth; };
-  WlEntry wl[MC_MAX_CONTACTS] = {};
-
-  int wlFind(const uint8_t* key) const {
-    for (int i = 0; i < MC_MAX_CONTACTS; i++) if (wl[i].used && memcmp(wl[i].key, key, PUB_KEY_SIZE) == 0) return i;
-    return -1;
-  }
+  // ---- favoris MeshCore (flags & 0x01) = CTBN + contacts ayant fourni un mot de passe valide.
+  // MeshCore n'ecrase jamais un favori. Au plus MC_MAX_FAVORITES favoris (CTBN compris) :
+  // au-dela, le favori le plus ancien (lastmod, hors CTBN) redevient un contact ordinaire.
   bool isCtbnKey(const uint8_t* key) const { return memcmp(key, ctbnKey, PUB_KEY_SIZE) == 0; }
-  bool mustKeep(const uint8_t* key) const { return isCtbnKey(key) || wlFind(key) >= 0; }
 
-  // favori (flag 0x01) => jamais ecrase quand la table est pleine
-  void unprotectIfUnused(const uint8_t* key) {
-    if (mustKeep(key)) return;
-    ContactInfo* c = lookupContactByPubKey(key, PUB_KEY_SIZE);
-    if (c) c->flags &= ~0x01;
+  int countFavs() {
+    int n = 0;
+    ContactsIterator iter = startContactsIterator();
+    ContactInfo c;
+    while (iter.hasNext(this, c)) if (c.isFav()) n++;
+    return n;
   }
 
-  void whitelistTouch(const uint8_t* key) {
-    uint32_t now = getRTCClock()->getCurrentTime();
-    if (now == 0) now = 1;
-    int idx = wlFind(key);
-    if (idx < 0) {
-      int oldest = 0;
-      for (int i = 0; i < MC_MAX_CONTACTS; i++) {
-        if (!wl[i].used) { oldest = i; break; }
-        if (wl[i].lastAuth < wl[oldest].lastAuth) oldest = i;
+  void makeRoomForFav() {
+    while (countFavs() >= MC_MAX_FAVORITES) {
+      uint8_t oldestKey[PUB_KEY_SIZE];
+      uint32_t oldest = 0xFFFFFFFFUL;
+      bool found = false;
+      ContactsIterator iter = startContactsIterator();
+      ContactInfo c;
+      while (iter.hasNext(this, c)) {
+        if (!c.isFav() || isCtbnKey(c.id.pub_key)) continue;
+        if (!found || c.lastmod < oldest) { oldest = c.lastmod; memcpy(oldestKey, c.id.pub_key, PUB_KEY_SIZE); found = true; }
       }
-      bool evict = wl[oldest].used;
-      uint8_t evicted[PUB_KEY_SIZE];
-      if (evict) memcpy(evicted, wl[oldest].key, PUB_KEY_SIZE);
-      idx = oldest;
-      wl[idx].used = true;
-      memcpy(wl[idx].key, key, PUB_KEY_SIZE);
-      if (evict) unprotectIfUnused(evicted);     // le plus ancien redevient un contact temporaire
+      if (!found) return;                          // il ne reste que le CTBN
+      ContactInfo* o = lookupContactByPubKey(oldestKey, PUB_KEY_SIZE);
+      if (!o) return;
+      o->flags &= ~0x01;
+      trimTemps = true;                            // le favori demis devient temporaire : plafond a reverifier
     }
-    wl[idx].lastAuth = now;
+  }
+
+  // contacts temporaires : au plus MC_MAX_CONTACTS, le plus ancien (lastmod) est efface au-dela.
+  // Fait dans la boucle principale : removeContact() compacte la table (pointeurs invalides).
+  int countTemps() {
+    int n = 0;
+    ContactsIterator iter = startContactsIterator();
+    ContactInfo c;
+    while (iter.hasNext(this, c)) if (!c.isFav()) n++;
+    return n;
+  }
+
+  void trimTempContacts() {
+    trimTemps = false;
+    for (int guard = 0; guard < MAX_CONTACTS && countTemps() > MC_MAX_CONTACTS; guard++) {
+      ContactInfo oldest;
+      bool found = false;
+      ContactsIterator iter = startContactsIterator();
+      ContactInfo c;
+      while (iter.hasNext(this, c)) {
+        if (c.isFav()) continue;
+        if (!found || c.lastmod < oldest.lastmod) { oldest = c; found = true; }
+      }
+      if (!found || !removeContact(oldest)) return;
+    }
+  }
+
+  // mot de passe valide : le contact devient favori ; lastmod = date de derniere authentification
+  void favTouch(const uint8_t* key) {
     ContactInfo* c = lookupContactByPubKey(key, PUB_KEY_SIZE);
-    if (c) c->flags |= 0x01;
+    if (!c) return;
+    c->lastmod = getRTCClock()->getCurrentTime();
+    if (!c->isFav() && !isCtbnKey(key)) {
+      makeRoomForFav();
+      c = lookupContactByPubKey(key, PUB_KEY_SIZE);   // pointeur rafraichi par precaution
+      if (!c) return;
+      c->flags |= 0x01;
+    }
     contactsDirty = true;
   }
 
-  // ---- persistance : seuls le CTBN et la liste blanche sont conserves (liste temporaire videe au demarrage)
+  // ---- persistance : seuls les favoris (CTBN et contacts authentifies) sont conserves ; temporaires vides au demarrage
   void loadContacts() {
-    if (_fs->exists("/contacts")) _fs->remove("/contacts");   // ancien format (v1) : liste temporaire, abandonnee
-    if (!_fs->exists(WL_FILE)) return;
-    File file = _fs->open(WL_FILE);
+    if (_fs->exists("/contacts")) _fs->remove("/contacts");     // ancien format (v1)
+    if (_fs->exists("/whitelist")) _fs->remove("/whitelist");   // ancien format (v2 initiale)
+    if (!_fs->exists(FAV_FILE)) return;
+    File file = _fs->open(FAV_FILE);
     if (!file) return;
     uint32_t magic = 0;
-    if (file.read((uint8_t*)&magic, 4) != 4 || magic != WL_MAGIC) { file.close(); return; }
+    if (file.read((uint8_t*)&magic, 4) != 4 || magic != FAV_MAGIC) { file.close(); return; }
     while (true) {
       ContactInfo c;
       uint8_t pub_key[PUB_KEY_SIZE];
-      uint32_t lastAuth = 0;
+      uint32_t lastmod = 0;
       memset(&c, 0, sizeof(c));
       bool ok = (file.read(pub_key, PUB_KEY_SIZE) == PUB_KEY_SIZE);
       ok = ok && (file.read((uint8_t*)c.name, 32) == 32);
@@ -266,39 +297,32 @@ class CrdMesh : public BaseChatMesh {
       ok = ok && (file.read(&c.out_path_len, 1) == 1);
       ok = ok && (file.read((uint8_t*)&c.last_advert_timestamp, 4) == 4);
       ok = ok && (file.read(c.out_path, sizeof(c.out_path)) == sizeof(c.out_path));
-      ok = ok && (file.read((uint8_t*)&lastAuth, 4) == 4);
+      ok = ok && (file.read((uint8_t*)&lastmod, 4) == 4);
       if (!ok) break;
       c.id = mesh::Identity(pub_key);
       c.flags = 0x01;
-      c.lastmod = getRTCClock()->getCurrentTime();
-      if (lastAuth) {
-        for (int i = 0; i < MC_MAX_CONTACTS; i++) if (!wl[i].used) {
-          wl[i].used = true; memcpy(wl[i].key, pub_key, PUB_KEY_SIZE); wl[i].lastAuth = lastAuth; break;
-        }
-      }
+      c.lastmod = lastmod;
       if (!addContact(c)) break;
     }
     file.close();
   }
 
   void saveContacts() {
-    File file = _fs->open(WL_FILE, "w", true);
+    File file = _fs->open(FAV_FILE, "w", true);
     if (!file) return;
-    uint32_t magic = WL_MAGIC;
+    uint32_t magic = FAV_MAGIC;
     file.write((uint8_t*)&magic, 4);
     ContactsIterator iter = startContactsIterator();
     ContactInfo c;
     while (iter.hasNext(this, c)) {
-      if (!mustKeep(c.id.pub_key)) continue;
-      int w = wlFind(c.id.pub_key);
-      uint32_t lastAuth = w >= 0 ? wl[w].lastAuth : 0;
+      if (!c.isFav()) continue;
       bool ok = (file.write(c.id.pub_key, PUB_KEY_SIZE) == PUB_KEY_SIZE);
       ok = ok && (file.write((uint8_t*)c.name, 32) == 32);
       ok = ok && (file.write(&c.type, 1) == 1);
       ok = ok && (file.write(&c.out_path_len, 1) == 1);
       ok = ok && (file.write((uint8_t*)&c.last_advert_timestamp, 4) == 4);
       ok = ok && (file.write(c.out_path, sizeof(c.out_path)) == sizeof(c.out_path));
-      ok = ok && (file.write((uint8_t*)&lastAuth, 4) == 4);
+      ok = ok && (file.write((uint8_t*)&c.lastmod, 4) == 4);
       if (!ok) break;
     }
     file.close();
@@ -307,7 +331,8 @@ class CrdMesh : public BaseChatMesh {
   // ---- CTBN : contact permanent (favori)
   void installCtbnContact() {
     ContactInfo* old = lookupContactByPubKey(ctbnKey, PUB_KEY_SIZE);
-    if (old) { old->flags |= 0x01; return; }
+    if (old) { if (!old->isFav()) { makeRoomForFav(); old = lookupContactByPubKey(ctbnKey, PUB_KEY_SIZE); if (old) old->flags |= 0x01; } return; }
+    makeRoomForFav();
     ContactInfo ci;
     memset(&ci, 0, sizeof(ci));
     ci.id = mesh::Identity(ctbnKey);
@@ -323,7 +348,8 @@ class CrdMesh : public BaseChatMesh {
     uint8_t oldKey[PUB_KEY_SIZE];
     memcpy(oldKey, ctbnKey, PUB_KEY_SIZE);
     memcpy(ctbnKey, newKey, PUB_KEY_SIZE);
-    unprotectIfUnused(oldKey);                   // l'ancien CTBN redevient un contact ordinaire (sauf liste blanche)
+    ContactInfo* o = lookupContactByPubKey(oldKey, PUB_KEY_SIZE);
+    if (o) o->flags &= ~0x01;                    // l'ancien CTBN redevient un contact ordinaire
     installCtbnContact();
     contactsDirty = true;
   }
@@ -358,8 +384,13 @@ class CrdMesh : public BaseChatMesh {
     nvs.putUInt("clock", getRTCClock()->getCurrentTime());
     lastClockSave = millis();
   }
+  // avance l'horloge sur l'horodatage d'un message authentifie, de CLOCK_MAX_ADVANCE_S (15 min) au plus
   void syncClockForward(uint32_t sender_ts) {
-    if (sender_ts > getRTCClock()->getCurrentTime()) { getRTCClock()->setCurrentTime(sender_ts); saveClock(); }
+    uint32_t now = getRTCClock()->getCurrentTime();
+    if (sender_ts <= now) return;
+    uint32_t target = (sender_ts - now > CLOCK_MAX_ADVANCE_S) ? now + CLOCK_MAX_ADVANCE_S : sender_ts;
+    getRTCClock()->setCurrentTime(target);
+    saveClock();
   }
 
   // ---- set ctbn : nom, cle abregee (12 hex) ou cle complete (64 hex) d'un contact
@@ -431,12 +462,15 @@ class CrdMesh : public BaseChatMesh {
     if (!replayGuard.accept(s.key, sender_ts)) return;   // rejeu : horodatage non strictement croissant
     saveReplay();
     syncClockForward(sender_ts);
-    whitelistTouch(s.key);                               // mot de passe valide : liste blanche
+    favTouch(s.key);                                     // mot de passe valide : favori
 
     if (mrc::cmdNeedsAdm(p.cmd) && role != mrc::ROLE_ADM) { reply(s.key, MSG_NO_RIGHTS); return; }
     if (sequencer.busy() && mrc::cmdRefusedWhenBusy(p.cmd)) { reply(s.key, MSG_BUSY); return; }
 
     char buf[160];
+#ifdef MRC_TEST
+    if (p.cmd == mrc::CMD_UNKNOWN && role == mrc::ROLE_ADM && handleTest(s, text)) return;
+#endif
     switch (p.cmd) {
       case mrc::CMD_HELP:
         if (!p.args[0]) { reply(s.key, mrc::helpMessage(role)); break; }
@@ -543,6 +577,81 @@ class CrdMesh : public BaseChatMesh {
     }
   }
 
+#ifdef MRC_TEST
+  // ---- commandes de test (environnement *_test uniquement, absentes de la production)
+  bool testHang = false, testPanic = false;
+  unsigned long testAt = 0;
+  uint32_t fakeCounter = 0;
+
+  void testFill(bool fav, int n) {
+    for (int i = 0; i < n; i++) {
+      ContactInfo ci;
+      memset(&ci, 0, sizeof(ci));
+      uint8_t k[PUB_KEY_SIZE];
+      memset(k, 0x5A, sizeof(k));
+      k[0] = 0x42; memcpy(k + 1, &fakeCounter, 4);
+      snprintf(ci.name, sizeof(ci.name), "%c%u", fav ? 'F' : 'T', (unsigned)fakeCounter);
+      fakeCounter++;
+      ci.id = mesh::Identity(k);
+      ci.type = ADV_TYPE_CHAT;
+      ci.out_path_len = OUT_PATH_UNKNOWN;
+      ci.lastmod = getRTCClock()->getCurrentTime() + fakeCounter;   // ordre croissant : le plus ancien sort en premier
+      if (addContact(ci) && fav) favTouch(k);
+    }
+    contactsDirty = true;
+    trimTemps = true;
+  }
+
+  bool handleTest(const Sender& s, const char* line) {
+    const char* p = mrc::skipSp(line);
+    while (*p && *p != ' ') p++;                         // saute le mot de passe
+    char w1[16], w2[16], w3[16];
+    if (!mrc::takeWord(p, w1, sizeof(w1))) return false;
+    char buf[160];
+    if (mrc::ieq(w1, "get") && mrc::takeWord(p, w2, sizeof(w2)) && mrc::ieq(w2, "contacts")) {
+      bool all = mrc::takeWord(p, w3, sizeof(w3)) && mrc::ieq(w3, "all");
+      int fav = countFavs(), total = getNumContacts();
+      int n = snprintf(buf, sizeof(buf), "fav %d/%d | tmp %d/%d | table %d/%d", fav, MC_MAX_FAVORITES, total - fav, MC_MAX_CONTACTS, total, MAX_CONTACTS);
+      if (all) {
+        n = snprintf(buf, sizeof(buf), "fav %d tmp %d :", fav, total - fav);
+        ContactsIterator iter = startContactsIterator();
+        ContactInfo c;
+        while (iter.hasNext(this, c) && n < (int)sizeof(buf) - 24) {
+          char hex[5]; mrc::bytesToHex(c.id.pub_key, 2, hex);
+          n += snprintf(buf + n, sizeof(buf) - n, " %c:%.8s(%s)", isCtbnKey(c.id.pub_key) ? 'C' : (c.isFav() ? 'F' : 'T'), c.name, hex);
+        }
+      }
+      reply(s.key, buf);
+      return true;
+    }
+    if (!mrc::ieq(w1, "test") || !mrc::takeWord(p, w2, sizeof(w2))) return false;
+    if (mrc::ieq(w2, "wdt") || mrc::ieq(w2, "panic")) {
+      reply(s.key, mrc::ieq(w2, "wdt") ? "test wdt : blocage dans 3 s" : "test panic : plantage dans 3 s");
+      testHang = mrc::ieq(w2, "wdt"); testPanic = !testHang; testAt = millis();
+      return true;
+    }
+    if (mrc::ieq(w2, "fill") && mrc::takeWord(p, w3, sizeof(w3))) {
+      char nn[8];
+      int cnt = mrc::takeWord(p, nn, sizeof(nn)) ? atoi(nn) : 0;
+      if (cnt < 1 || cnt > 250) { reply(s.key, "test fill tmp|fav N (1..250)"); return true; }
+      bool fav = mrc::ieq(w3, "fav");
+      if (!fav && !mrc::ieq(w3, "tmp")) { reply(s.key, "test fill tmp|fav N (1..250)"); return true; }
+      testFill(fav, cnt);
+      snprintf(buf, sizeof(buf), "OK : %d contact(s) %s ajoute(s)", cnt, fav ? "favori" : "temporaire");
+      reply(s.key, buf);
+      return true;
+    }
+    return false;
+  }
+
+  void testTick() {
+    if (!testHang && !testPanic) return;
+    if (millis() - testAt < 3000) return;               // laisse partir la reponse
+    if (testPanic) { *(volatile int*)0 = 0; }
+    for (;;) { }                                         // boucle sans esp_task_wdt_reset()
+  }
+#endif
+
   // ---- ad78 / mrps : sequence non bloquante, non interruptible
   const mrc::Sequence* seqFor(uint8_t target) const { return target == mrc::SYS_AD78 ? &seqAd78 : &seqMrps; }
 
@@ -587,14 +696,15 @@ protected:
   int calcRxDelay(float score, uint32_t air_time) const override { return 0; }
   bool allowPacketForward(const mesh::Packet* packet) override { return ALLOW_FORWARD; }
 
-  // ---- contacts : ajout automatique a reception d'advert (liste temporaire) ;
-  // table pleine => le plus ancien non favori est ecrase (CTBN et liste blanche, favoris, sont proteges)
+  // ---- contacts : ajout automatique a reception d'advert (contact temporaire) ;
+  // table pleine => le plus ancien non favori est ecrase (CTBN et contacts authentifies sont favoris)
   bool shouldOverwriteWhenFull() const override { return true; }
   bool shouldAutoAddContactType(uint8_t type) const override { return type == ADV_TYPE_CHAT; }
   void onContactOverwrite(const uint8_t* pub_key) override {}
   void onContactsFull() override {}
   void onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path_len, const uint8_t* path) override {
     if (contact.isFav()) contactsDirty = true;
+    else if (is_new) trimTemps = true;
   }
   void onContactPathUpdated(const ContactInfo& contact) override { if (contact.isFav()) contactsDirty = true; }
 
@@ -661,7 +771,11 @@ public:
   }
 
   void sendSelfAdvert(int delay_millis) {                // toujours en flood (demarrage, periodique, commande)
+#if MC_ADVERT_WITH_LOCATION
     mesh::Packet* pkt = createSelfAdvert(MC_NAME, (double)RLY_CTRL_LATITUDE, (double)RLY_CTRL_LONGITUDE);
+#else
+    mesh::Packet* pkt = createSelfAdvert(MC_NAME);
+#endif
     if (pkt) sendFlood(pkt, delay_millis, MC_HASH_PREFIX);
   }
 
@@ -740,6 +854,7 @@ public:
   }
 
   void housekeeping() {
+    if (trimTemps) trimTempContacts();
     if (contactsDirty && millis() - lastContactsSave > CONTACTS_SAVE_MIN_MS) {
       saveContacts();
       contactsDirty = false;
@@ -764,6 +879,9 @@ public:
     applySteps();
     pumpOutbox();
     housekeeping();
+#ifdef MRC_TEST
+    testTick();
+#endif
   }
 };
 
