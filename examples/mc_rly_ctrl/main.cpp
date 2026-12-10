@@ -37,7 +37,6 @@ static_assert(MAX_CONTACTS >= MC_MAX_FAVORITES + MC_MAX_CONTACTS,
 
 // Pas de RTC : l'heure est persistee en flash (adverts rejetes par les pairs si leur horodatage recule)
 #define CLOCK_SAVE_INTERVAL_MS   (10UL * 60UL * 1000UL)
-#define CLOCK_BOOT_MARGIN_S      900UL          // > intervalle de sauvegarde : jamais en retard sur le dernier advert emis
 #define CONTACTS_SAVE_MIN_MS     30000UL
 #define REBOOT_MIN_WAIT_MS       2000UL         // laisse partir la reponse "Redemarrage ..."
 #define REBOOT_MAX_WAIT_MS       20000UL        // au plus : attente de l'ACK de la notification CTBN
@@ -384,12 +383,13 @@ class CrdMesh : public BaseChatMesh {
     nvs.putUInt("clock", getRTCClock()->getCurrentTime());
     lastClockSave = millis();
   }
-  // avance l'horloge sur l'horodatage d'un message authentifie, de CLOCK_MAX_ADVANCE_S (15 min) au plus
-  void syncClockForward(uint32_t sender_ts) {
+  // recale l'horloge sur l'horodatage d'un message authentifie (pas de CLOCK_MAX_ADVANCE_S au plus, dans les deux sens)
+  void syncClock(uint32_t sender_ts) {
     uint32_t now = getRTCClock()->getCurrentTime();
-    if (sender_ts <= now) return;
-    uint32_t target = (sender_ts - now > CLOCK_MAX_ADVANCE_S) ? now + CLOCK_MAX_ADVANCE_S : sender_ts;
+    uint32_t target = mrc::clockSync(now, sender_ts, CLOCK_MAX_ADVANCE_S, CLOCK_BACK_TOLERANCE_S);
+    if (target == now) return;
     getRTCClock()->setCurrentTime(target);
+    if (target < now) nvs.putUInt("adv_ts", 0);          // recul : le dernier advert emis ne doit plus remonter l'heure au demarrage
     saveClock();
   }
 
@@ -440,7 +440,7 @@ class CrdMesh : public BaseChatMesh {
     if (s.isCtbn && mrc::isBareFactoryReset(text)) {
       if (!replayGuard.accept(s.key, sender_ts)) return;
       saveReplay();
-      syncClockForward(sender_ts);
+      syncClock(sender_ts);
       doFactoryReset(&s);
       return;
     }
@@ -461,7 +461,7 @@ class CrdMesh : public BaseChatMesh {
 
     if (!replayGuard.accept(s.key, sender_ts)) return;   // rejeu : horodatage non strictement croissant
     saveReplay();
-    syncClockForward(sender_ts);
+    syncClock(sender_ts);
     favTouch(s.key);                                     // mot de passe valide : favori
 
     if (mrc::cmdNeedsAdm(p.cmd) && role != mrc::ROLE_ADM) { reply(s.key, MSG_NO_RIGHTS); return; }
@@ -749,10 +749,8 @@ public:
     BaseChatMesh::begin();
 
     // l'heure ne doit jamais reculer d'un demarrage a l'autre (sinon les pairs rejettent nos adverts)
-    uint32_t saved = nvs.getUInt("clock", 0);
-    if (saved && saved + CLOCK_BOOT_MARGIN_S > getRTCClock()->getCurrentTime()) {
-      getRTCClock()->setCurrentTime(saved + CLOCK_BOOT_MARGIN_S);
-    }
+    uint32_t boot = mrc::clockAtBoot(getRTCClock()->getCurrentTime(), nvs.getUInt("clock", 0), nvs.getUInt("adv_ts", 0));
+    if (boot > getRTCClock()->getCurrentTime()) getRTCClock()->setCurrentTime(boot);
     lastClockSave = millis();
 
     IdentityStore store(fs, "/identity");
@@ -776,7 +774,10 @@ public:
 #else
     mesh::Packet* pkt = createSelfAdvert(MC_NAME);
 #endif
-    if (pkt) sendFlood(pkt, delay_millis, MC_HASH_PREFIX);
+    if (pkt) {
+      sendFlood(pkt, delay_millis, MC_HASH_PREFIX);
+      nvs.putUInt("adv_ts", getRTCClock()->getCurrentTime());   // les pairs rejettent un advert plus ancien : l'heure ne doit pas redescendre sous cette valeur
+    }
   }
 
   void notifyStarted(const char* cause) {

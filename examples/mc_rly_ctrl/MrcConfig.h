@@ -126,7 +126,10 @@
   #define WDT_TIMEOUT_S 30                 // watchdog materiel (task watchdog ESP32)
 #endif
 #ifndef CLOCK_MAX_ADVANCE_S
-  #define CLOCK_MAX_ADVANCE_S 900          // avance maximale de l'horloge par message authentifie (15 min)
+  #define CLOCK_MAX_ADVANCE_S 900          // pas maximal de correction de l'horloge par message authentifie (15 min, avance ou recul)
+#endif
+#ifndef CLOCK_BACK_TOLERANCE_S
+  #define CLOCK_BACK_TOLERANCE_S 60        // recul de l'horloge seulement si l'emetteur a plus d'1 min de retard
 #endif
 #ifndef OUT_SPACING_MS
   #define OUT_SPACING_MS 1000              // delai minimal entre deux messages emis

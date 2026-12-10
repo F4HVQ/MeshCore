@@ -98,7 +98,12 @@ Premier envoi direct (si le chemin est connu), puis réessais en flood. Au plus 
 
 ## Horloge
 
-La Heltec V3 n'a pas de RTC et MeshCore fait rejeter un advert dont l'horodatage n'est pas plus récent que le précédent. Le firmware avance donc son horloge sur l'horodatage des messages authentifiés, la sauvegarde en flash toutes les 10 minutes et repart au démarrage de cette valeur + 15 minutes. Chaque message authentifié fait avancer l'horloge de 15 minutes au plus (`CLOCK_MAX_ADVANCE_S`) : un horodatage très en avance ne peut donc pas la décaler d'un coup.
+La Heltec V3 n'a pas de RTC. MeshCore fait rejeter un advert dont l'horodatage n'est pas plus récent que le précédent, donc l'heure ne doit pas redescendre sous celle du dernier advert émis.
+
+- Sauvegarde en flash toutes les 10 minutes. Au démarrage : le plus grand de l'heure sauvegardée et de l'heure du dernier advert émis + 1 s. Aucune marge n'est ajoutée (une marge de 15 min ajoutée à chaque redémarrage se cumulait : 7 redémarrages = 1 h 45 d'avance).
+- Chaque message authentifié recale l'horloge sur son horodatage, de 15 minutes au plus par message (`CLOCK_MAX_ADVANCE_S`), en avance comme en retard. Un retard de l'émetteur inférieur à 60 s est ignoré (`CLOCK_BACK_TOLERANCE_S`).
+- Un recul de l'horloge efface l'heure du dernier advert : les pairs ignorent alors les adverts du module jusqu'à ce que l'heure rattrape l'ancienne valeur. Les messages privés ne sont pas concernés.
+- Après une longue coupure ou une horloge très décalée, il faut donc plusieurs messages authentifiés (par exemple `ping`) pour rattraper l'heure réelle.
 
 ## Limites connues
 

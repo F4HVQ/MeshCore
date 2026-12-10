@@ -327,4 +327,22 @@ class NotifyQueue {
   Item _q[CAP]; uint32_t _seq = 0;
 };
 
+// ---------- Horloge (pas de RTC) ----------
+// Nouvelle heure apres reception d'un message authentifie horodate sender_ts. Le pas est limite a maxStep
+// (15 min) dans les deux sens ; un retard de l'emetteur inferieur a backTol est ignore (gigue entre telephones).
+static inline uint32_t clockSync(uint32_t now, uint32_t sender_ts, uint32_t maxStep, uint32_t backTol) {
+  if (sender_ts > now) { uint32_t d = sender_ts - now; return d > maxStep ? now + maxStep : sender_ts; }
+  uint32_t d = now - sender_ts;
+  if (d <= backTol) return now;
+  return d > maxStep ? now - maxStep : sender_ts;
+}
+// Heure au demarrage : jamais en retard sur la derniere heure sauvegardee ni sur le dernier advert emis.
+// Pas de marge ajoutee : une marge se cumulait a chaque redemarrage (+15 min a chaque fois).
+static inline uint32_t clockAtBoot(uint32_t now, uint32_t saved, uint32_t lastAdvert) {
+  uint32_t t = now;
+  if (saved > t) t = saved;
+  if (lastAdvert && lastAdvert + 1 > t) t = lastAdvert + 1;
+  return t;
+}
+
 }  // namespace mrc

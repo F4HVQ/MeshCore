@@ -105,6 +105,16 @@ int main() {
     CHECK(q.push(k1, "c")); q.pop(it); it = q.front(); CHECK(it && strcmp(it->text, "c") == 0);
     q.pop(it); CHECK(q.empty());
     for (int i = 0; i < NotifyQueue::CAP; i++) { CHECK(q.push(k1, "x")); } CHECK(!q.push(k1, "overflow")); }
+  // --- horloge
+  CHECK(clockSync(1000, 1005, 900, 60) == 1005);                 // avance normale
+  CHECK(clockSync(1000, 5000, 900, 60) == 1900);                 // avance plafonnee a 15 min
+  CHECK(clockSync(1000, 990, 900, 60) == 1000);                  // petit retard ignore
+  CHECK(clockSync(10000, 9900, 900, 60) == 9900);                // recul modere
+  CHECK(clockSync(10000, 1000, 900, 60) == 9100);                // recul plafonne a 15 min
+  CHECK(clockAtBoot(100, 0, 0) == 100);
+  CHECK(clockAtBoot(100, 500, 0) == 500);                        // pas de marge : plus de derive de +15 min par redemarrage
+  CHECK(clockAtBoot(100, 500, 800) == 801);
+  { uint32_t t = 500; for (int i = 0; i < 6; i++) t = clockAtBoot(100, t, 0); CHECK(t == 500); }
   printf(fails ? "%d echec(s)\n" : "TOUS LES TESTS OK\n", fails);
   return fails != 0;
 }
