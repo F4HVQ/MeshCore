@@ -1,7 +1,7 @@
 #pragma once
 // mc_rly_ctrl : parametres de compilation (cahier des charges, section "Parametres de compilation").
-// Secrets (platformio.local.ini, non versionne) : RLY_CTRL_PASSWD_ADM, RLY_CTRL_PASSWD_USER,
-//   RLY_CTRL_LATITUDE, RLY_CTRL_LONGITUDE, RLY_CTRL_CTBN_PUBKEY
+// Secrets (platformio.local.ini, non versionne) : RLY_CTRL_PASSWD_ADM, RLY_CTRL_PASSWD_USER, RLY_CTRL_CTBN_PUBKEY
+// MC_NAME, position, radio et adverts : valeurs par defaut, modifiables par la liaison serie USB.
 // Autres parametres : environnement [env:mc_rly_ctrl_heltec_v3] de variants/heltec_v3/platformio.ini.
 
 // ---- compatibilite avec les anciens noms (platformio.local.ini de la version precedente)
@@ -28,22 +28,13 @@
   #error "RLY_CTRL_PASSWD_USER non defini : renseigner platformio.local.ini"
 #endif
 #ifndef MC_ADVERT_WITH_LOCATION
-  #define MC_ADVERT_WITH_LOCATION false    // true : la position est envoyee dans l'advert (latitude/longitude requises)
+  #define MC_ADVERT_WITH_LOCATION false    // true : la position est envoyee dans l'advert
 #endif
-#if MC_ADVERT_WITH_LOCATION
-  #ifndef RLY_CTRL_LATITUDE
-    #error "RLY_CTRL_LATITUDE non defini : requis car MC_ADVERT_WITH_LOCATION est vrai (platformio.local.ini)"
-  #endif
-  #ifndef RLY_CTRL_LONGITUDE
-    #error "RLY_CTRL_LONGITUDE non defini : requis car MC_ADVERT_WITH_LOCATION est vrai (platformio.local.ini)"
-  #endif
-#else
-  #ifndef RLY_CTRL_LATITUDE
-    #define RLY_CTRL_LATITUDE 0.0
-  #endif
-  #ifndef RLY_CTRL_LONGITUDE
-    #define RLY_CTRL_LONGITUDE 0.0
-  #endif
+#ifndef RLY_CTRL_LATITUDE
+  #define RLY_CTRL_LATITUDE 48.0
+#endif
+#ifndef RLY_CTRL_LONGITUDE
+  #define RLY_CTRL_LONGITUDE 2.0
 #endif
 #ifndef RLY_CTRL_CTBN_PUBKEY
   #error "RLY_CTRL_CTBN_PUBKEY (cle publique, 64 hex) non defini : renseigner platformio.local.ini"
@@ -77,9 +68,15 @@
 #ifndef MC_FLOOD_ADVERT_INTERVAL_H
   #define MC_FLOOD_ADVERT_INTERVAL_H 6     // heures
 #endif
-// Le CDC ecrit MC_MAX_CONCTACTS (faute de frappe) : les deux orthographes sont acceptees.
-#if !defined(MC_MAX_CONTACTS) && defined(MC_MAX_CONCTACTS)
-  #define MC_MAX_CONTACTS MC_MAX_CONCTACTS
+// limites appliquees aux saisies par la liaison serie
+#ifndef MC_FREQ_MIN
+  #define MC_FREQ_MIN 863.0                // MHz
+#endif
+#ifndef MC_FREQ_MAX
+  #define MC_FREQ_MAX 870.0                // MHz
+#endif
+#ifndef MC_PWR_MAX
+  #define MC_PWR_MAX 22                    // dBm
 #endif
 #ifndef MC_MAX_CONTACTS
   #define MC_MAX_CONTACTS 100              // nombre maximum de contacts temporaires
@@ -115,7 +112,10 @@
   #define RLY_GPIO_HOLD 1                  // 1 : gpio_hold_en, les relais ne bougent pas lors d'un reset logiciel / watchdog
 #endif
 #ifndef RLY_PRG_FACTORY_RESET
-  #define RLY_PRG_FACTORY_RESET 1          // 1 : appui long (3 s) sur PRG = factory_reset local
+  #define RLY_PRG_FACTORY_RESET 1          // 1 : appui long (3 s) sur PRG = reset_params local
+#endif
+#ifndef LOCAL_CFG_TIMEOUT_S
+  #define LOCAL_CFG_TIMEOUT_S 120          // configuration locale : fin apres ce delai sans commande serie
 #endif
 
 // ---- Divers
@@ -154,3 +154,6 @@ static_assert(!mrc_cfg::streq(RLY_CTRL_PASSWD_ADM, RLY_CTRL_PASSWD_USER),
 static_assert(mrc_cfg::slen(RLY_CTRL_PASSWD_ADM) >= 5 && mrc_cfg::slen(RLY_CTRL_PASSWD_ADM) <= 16, "RLY_CTRL_PASSWD_ADM : 5 a 16 caracteres");
 static_assert(mrc_cfg::slen(RLY_CTRL_PASSWD_USER) >= 5 && mrc_cfg::slen(RLY_CTRL_PASSWD_USER) <= 16, "RLY_CTRL_PASSWD_USER : 5 a 16 caracteres");
 static_assert(mrc_cfg::slen(RLY_CTRL_CTBN_PUBKEY) == 64, "RLY_CTRL_CTBN_PUBKEY : 64 caracteres hexadecimaux");
+static_assert(mrc_cfg::slen(MC_NAME) >= 1 && mrc_cfg::slen(MC_NAME) <= 31, "MC_NAME : 1 a 31 caracteres");
+static_assert(MC_FREQ >= MC_FREQ_MIN && MC_FREQ <= MC_FREQ_MAX, "MC_FREQ hors de MC_FREQ_MIN..MC_FREQ_MAX");
+static_assert(MC_PWR >= -9 && MC_PWR <= MC_PWR_MAX, "MC_PWR hors limites (-9 a MC_PWR_MAX)");

@@ -4,7 +4,4 @@
 build_flags =
   -D RLY_CTRL_PASSWD_ADM='"xxxxx"'
   -D RLY_CTRL_PASSWD_USER='"yyyyy"'
-  ; latitude/longitude : requises seulement si MC_ADVERT_WITH_LOCATION=true
-  -D RLY_CTRL_LATITUDE=48.0
-  -D RLY_CTRL_LONGITUDE=2.0
   -D RLY_CTRL_CTBN_PUBKEY='"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'

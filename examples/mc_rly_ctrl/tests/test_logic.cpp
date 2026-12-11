@@ -1,5 +1,6 @@
 // Tests PC de MrcLogic.h :  g++ -std=c++11 -Wall -Wextra -fsanitize=address,undefined tests/test_logic.cpp && ./a.out
 #include "../MrcLogic.h"
+#include "../MrcSerial.h"
 using namespace mrc;
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -10,13 +11,15 @@ int main() {
   { Parsed p = parse("pw000 mrps"); CHECK(p.ok && p.cmd == CMD_MRPS); }
   { Parsed p = parse("pw000 on"); CHECK(p.ok && p.cmd == CMD_UNKNOWN); }                 // on/off remplaces par ad78/mrps
   { Parsed p = parse("  adm00    Get     RAW_STATUS  "); CHECK(p.ok && p.cmd == CMD_GET_RAW_STATUS); }
-  { Parsed p = parse("pw000 get status"); CHECK(p.cmd == CMD_GET_STATUS); }
+  { Parsed p = parse("pw000 STATUS"); CHECK(p.cmd == CMD_GET_STATUS); }
+  { Parsed p = parse("pw000 get status"); CHECK(p.cmd == CMD_UNKNOWN); }
+  { Parsed p = parse("adm00 factory_reset"); CHECK(p.cmd == CMD_UNKNOWN); }
   { Parsed p = parse("adm00 set   passwd  user   Abc12"); CHECK(p.cmd == CMD_SET_PASSWD_USER && strcmp(p.args, "Abc12") == 0); }
   { Parsed p = parse("adm00 SET PASSWD ADM x1y2z3"); CHECK(p.cmd == CMD_SET_PASSWD_ADM && strcmp(p.args, "x1y2z3") == 0); }
   { Parsed p = parse("adm00 set ctbn Station Nord "); CHECK(p.cmd == CMD_SET_CTBN && strcmp(p.args, "Station Nord ") == 0);
     char t[32]; trimCopy(p.args, t, sizeof t); CHECK(strcmp(t, "Station Nord") == 0); }
   { Parsed p = parse("adm00 get ctbn"); CHECK(p.cmd == CMD_GET_CTBN); }
-  { Parsed p = parse("adm00 Factory_Reset"); CHECK(p.cmd == CMD_FACTORY_RESET); }
+  { Parsed p = parse("adm00 Reset_Params"); CHECK(p.cmd == CMD_RESET_PARAMS); }
   { Parsed p = parse("adm00 reboot"); CHECK(p.cmd == CMD_REBOOT); }
   { Parsed p = parse("pw000 advert"); CHECK(p.cmd == CMD_ADVERT); }
   { Parsed p = parse("pw000 help get raw_status"); CHECK(p.cmd == CMD_HELP && strcmp(p.args, "get raw_status") == 0); }
@@ -29,18 +32,18 @@ int main() {
   { Parsed p = parse("pw000 get passwd user x"); CHECK(p.cmd == CMD_UNKNOWN); }
   { Parsed p = parse("pw000 set status"); CHECK(p.cmd == CMD_UNKNOWN); }
   { Parsed p = parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ad78"); CHECK(p.ok && roleFor(p.passwd, "aaaaaaaaaaaaaaaa", "u") == ROLE_NONE); }
-  // --- factory_reset sans mot de passe (CTBN)
-  CHECK(isBareFactoryReset("factory_reset") && isBareFactoryReset("  FACTORY_RESET  "));
-  CHECK(!isBareFactoryReset("factory_reset now") && !isBareFactoryReset("pw000 factory_reset") && !isBareFactoryReset(""));
+  // --- reset_params sans mot de passe (CTBN)
+  CHECK(isBareResetParams("reset_params") && isBareResetParams("  RESET_PARAMS  "));
+  CHECK(!isBareResetParams("reset_params now") && !isBareResetParams("pw000 reset_params") && !isBareResetParams(""));
   // --- help
   { Cmd c; const char* a; CHECK(parseCommand("get raw_status", c, a) && c == CMD_GET_RAW_STATUS); CHECK(helpText(c) == (const char*)MSG_HELP_RAW_STATUS); }
   { Cmd c; const char* a; parseCommand("help", c, a); CHECK(helpText(c) == NULL); }
   { Cmd c; const char* a; parseCommand("zzz", c, a); CHECK(strcmp(helpText(c), MSG_UNKNOWN_CMD) == 0); }
   { Cmd c; const char* a; parseCommand("reboot", c, a); CHECK(strcmp(helpText(c), "Redémarre le système") == 0); }
-  { Cmd c; const char* a; parseCommand("get status", c, a); CHECK(strcmp(helpText(c), "Renvoie l'état actuel") == 0); }
+  { Cmd c; const char* a; parseCommand("status", c, a); CHECK(strcmp(helpText(c), "Renvoie l'état actuel") == 0); }
   CHECK(helpMessage(ROLE_ADM) == (const char*)MSG_HELP_ADM && helpMessage(ROLE_USER) == (const char*)MSG_HELP_USER);
   // limite MeshCore : 160 octets (UTF-8)
-  { const char* all[] = { MSG_HELP_ADM, MSG_HELP_USER, MSG_BAD_PASSWD, MSG_SAME_PASSWD, MSG_CTBN_NOT_FOUND, MSG_BUSY, MSG_FACTORY_DONE };
+  { const char* all[] = { MSG_HELP_ADM, MSG_HELP_USER, MSG_BAD_PASSWD, MSG_SAME_PASSWD, MSG_CTBN_NOT_FOUND, MSG_BUSY, MSG_RESET_DONE, MSG_LOCAL_CFG };
     for (const char* m : all) CHECK(strlen(m) <= 160); }
   CHECK(strcmp(MSG_PONG, "Pong !") == 0);
   // --- droits et mots de passe
@@ -48,7 +51,7 @@ int main() {
   CHECK(roleFor("pw000", "adm00", "pw000") == ROLE_USER);
   CHECK(roleFor("PW000", "adm00", "pw000") == ROLE_NONE);                       // mot de passe sensible a la casse
   CHECK(roleFor("", "", "") == ROLE_NONE);
-  CHECK(cmdNeedsAdm(CMD_GET_CTBN) && cmdNeedsAdm(CMD_SET_PASSWD_USER) && cmdNeedsAdm(CMD_FACTORY_RESET) && cmdNeedsAdm(CMD_REBOOT));
+  CHECK(cmdNeedsAdm(CMD_GET_CTBN) && cmdNeedsAdm(CMD_SET_PASSWD_USER) && cmdNeedsAdm(CMD_RESET_PARAMS) && cmdNeedsAdm(CMD_REBOOT));
   CHECK(!cmdNeedsAdm(CMD_AD78) && !cmdNeedsAdm(CMD_ADVERT) && !cmdNeedsAdm(CMD_GET_STATUS));
   CHECK(cmdRefusedWhenBusy(CMD_AD78) && cmdRefusedWhenBusy(CMD_MRPS) && cmdRefusedWhenBusy(CMD_ADVERT));
   CHECK(!cmdRefusedWhenBusy(CMD_GET_STATUS) && !cmdRefusedWhenBusy(CMD_PING) && !cmdRefusedWhenBusy(CMD_HELP));
@@ -115,6 +118,76 @@ int main() {
   CHECK(clockAtBoot(100, 500, 0) == 500);                        // pas de marge : plus de derive de +15 min par redemarrage
   CHECK(clockAtBoot(100, 500, 800) == 801);
   { uint32_t t = 500; for (int i = 0; i < 6; i++) t = clockAtBoot(100, t, 0); CHECK(t == 500); }
+  // --- configuration serie : lecture de ligne
+  { LineReader r; const char* in = "get tx\r\n"; int lines = 0;
+    for (const char* p = in; *p; p++) if (r.feed(*p) == LineReader::LINE) { lines++; CHECK(strcmp(r.line(), "get tx") == 0); }
+    CHECK(lines == 1);
+    for (const char* p = "veX\x7f" "r"; *p; p++) r.feed(*p);
+    CHECK(r.feed('\n') == LineReader::LINE && strcmp(r.line(), "ver") == 0);
+    for (const char* p = "a\xc3\xa9\b"; *p; p++) r.feed(*p);
+    CHECK(r.feed('\r') == LineReader::LINE && strcmp(r.line(), "a") == 0);
+    for (int i = 0; i < 160; i++) r.feed('x');
+    CHECK(r.feed('\n') == LineReader::LINE && strlen(r.line()) == 160);
+    for (int i = 0; i < 161; i++) r.feed('x');
+    CHECK(r.feed('\n') == LineReader::TOO_LONG);
+    CHECK(r.feed('\n') == LineReader::NONE); }
+  // --- configuration serie : analyse et controle des valeurs
+  { const Limits L = {863.0f, 870.0f, 22};
+    auto P = [&](const char* s) { return parseSerial(s, L); };
+    auto ERR = [&](const char* s, const char* e) { SerialCmd c = P(s); bool ok = c.op == SOP_ERROR && strcmp(c.err, e) == 0;
+      if (!ok) { printf("  [%s] -> op %d [%s]\n", s, c.op, c.err); } return ok; };
+    CHECK(P("").op == SOP_NONE && P("   ").op == SOP_NONE && !P("").known);
+    CHECK(P("help").op == SOP_HELP && P("  VER ").op == SOP_VER && P("Reboot").op == SOP_REBOOT);
+    CHECK(P("reset_radio").op == SOP_RESET_RADIO && P("reset  radio").op == SOP_RESET_RADIO);
+    CHECK(P("get name").op == SOP_GET_NAME && P("GET LAT").op == SOP_GET_LAT && P("get lon").op == SOP_GET_LON);
+    CHECK(P("get radio").op == SOP_GET_RADIO && P("get tx").op == SOP_GET_TX && P("get ctbn").op == SOP_GET_CTBN);
+    CHECK(P("get flood.advert.interval").op == SOP_GET_ADVINT && P("get advert.loc").op == SOP_GET_ADVLOC);
+    // interdits par la liaison serie
+    const char* no[] = {"ad78", "mrps", "ping", "status", "get status", "get raw_status", "reset_params", "reset", "get", "set", "zzz",
+                        "motdepasse ad78", "get passwd", "set passwd root abcdef"};
+    for (const char* s : no) { CHECK(ERR(s, SERR_UNKNOWN)); CHECK(!P(s).known); }
+    CHECK(ERR("get tx 1", SERR_ARGS) && P("get tx 1").known && ERR("reboot now", SERR_ARGS) && ERR("ver x", SERR_ARGS));
+    // nom : casse et espaces internes conserves
+    { SerialCmd c = P("SET Name  FR78 Relais  Nord "); CHECK(c.op == SOP_SET_NAME && strcmp(c.text, "FR78 Relais  Nord") == 0); }
+    CHECK(P("set name abcdefghijabcdefghijabcdefghij1").op == SOP_SET_NAME);
+    CHECK(ERR("set name abcdefghijabcdefghijabcdefghij12", SERR_NAME) && ERR("set name a\tb", SERR_NAME) && ERR("set name   ", SERR_ARGS));
+    // position
+    CHECK(P("set lat 48.8566").op == SOP_SET_LAT && P("set lat 48.8566").num == 48.8566 && P("set lon -180").op == SOP_SET_LON);
+    CHECK(ERR("set lat 90.1", "Erreur : lat hors limites (-90 à 90)") && ERR("set lon 181", "Erreur : lon hors limites (-180 à 180)"));
+    CHECK(ERR("set lat nan", SERR_NUMBER) && ERR("set lat 48,5", SERR_NUMBER) && ERR("set lat 1e1", SERR_NUMBER));
+    CHECK(ERR("set lat", SERR_ARGS) && ERR("set lat 1 2", SERR_ARGS));
+    // radio
+    { SerialCmd c = P("set radio 869.618,62.5,8,8"); CHECK(c.op == SOP_SET_RADIO && c.freq == 869.618f && c.bw == 62.5f && c.sf == 8 && c.cr == 8); }
+    CHECK(P("set radio 863,7.8,5,5").op == SOP_SET_RADIO && P("set radio 870.0,500,12,8").op == SOP_SET_RADIO);
+    CHECK(ERR("set radio 862.9,62.5,8,8", "Erreur : freq hors limites (863 à 870)"));
+    CHECK(ERR("set radio 870.1,62.5,8,8", "Erreur : freq hors limites (863 à 870)"));
+    CHECK(ERR("set radio 869,63,8,8", SERR_BW) && ERR("set radio 869,125,13,8", "Erreur : sf hors limites (5 à 12)"));
+    CHECK(ERR("set radio 869,125,8,9", "Erreur : cr hors limites (5 à 8)"));
+    CHECK(ERR("set radio 869,125,8", SERR_ARGS) && ERR("set radio 869,125,8,8,1", SERR_ARGS) && ERR("set radio 869, 125,8,8", SERR_ARGS));
+    CHECK(ERR("set radio 869,,8,8", SERR_ARGS) && ERR("set radio 869,x,8,8", SERR_NUMBER) && ERR("set radio 869,125,8.5,8", SERR_NUMBER));
+    { SerialCmd c = P("tempradio 869.525,250,11,5,60"); CHECK(c.op == SOP_TEMPRADIO && c.minutes == 60 && c.sf == 11); }
+    CHECK(ERR("tempradio 869,125,8,8,0", "Erreur : minutes hors limites (1 à 60)") && ERR("tempradio 869,125,8,8,61", "Erreur : minutes hors limites (1 à 60)"));
+    CHECK(ERR("tempradio 869,125,8,8", SERR_ARGS));
+    // puissance, adverts
+    CHECK(P("set tx -9").op == SOP_SET_TX && P("set tx 22").num == 22);
+    CHECK(ERR("set tx 23", "Erreur : tx hors limites (-9 à 22)") && ERR("set tx -10", "Erreur : tx hors limites (-9 à 22)") && ERR("set tx 2.5", SERR_NUMBER));
+    CHECK(P("set flood.advert.interval 3").num == 3 && P("set flood.advert.interval 168").op == SOP_SET_ADVINT);
+    CHECK(ERR("set flood.advert.interval 2", "Erreur : flood.advert.interval hors limites (3 à 168)"));
+    CHECK(P("set advert.loc ON").num == 1 && P("set advert.loc off").num == 0);
+    CHECK(ERR("set advert.loc 1", "Erreur : advert.loc hors limites (on ou off)"));
+    // ctbn et mots de passe
+    CHECK(P("set ctbn 0abee4478a44e6034addec8b7a27ff695f562217a1d05e2bdd4a542a4a2e457c").op == SOP_SET_CTBN);
+    CHECK(P("set ctbn 0abee4478a44").op == SOP_ERROR);
+    CHECK(P("set ctbn 0abee4478a44e6034addec8b7a27ff695f562217a1d05e2bdd4a542a4a2e457c00").op == SOP_ERROR);
+    { SerialCmd c = P("set passwd adm AbCde1"); CHECK(c.op == SOP_SET_PASSWD_ADM && strcmp(c.text, "AbCde1") == 0); }
+    CHECK(P("Set PASSWD User abcde").op == SOP_SET_PASSWD_USER && P("set passwd user abcd").op == SOP_ERROR);
+    CHECK(P("set passwd adm 0123456789abcdefg").op == SOP_ERROR && ERR("set passwd adm ab cde", SERR_ARGS));
+    // aucune ligne, meme tres longue, ne deborde ; les messages tiennent dans le tampon
+    { char big[161]; memset(big, 'a', 160); big[160] = 0; CHECK(P(big).op == SOP_ERROR);
+      memcpy(big, "set ctbn ", 9); CHECK(P(big).op == SOP_ERROR); memcpy(big, "set radio ", 10); CHECK(P(big).op == SOP_ERROR); }
+    CHECK(strlen(SERR_BW) < sizeof(SerialCmd().err) && strlen(SERR_NAME) < sizeof(SerialCmd().err));
+    char t[24]; formatNum(62.5, 2, t, sizeof t); CHECK(strcmp(t, "62.5") == 0); formatNum(125, 2, t, sizeof t); CHECK(strcmp(t, "125") == 0);
+    formatNum(869.618f, 3, t, sizeof t); CHECK(strcmp(t, "869.618") == 0); }
   printf(fails ? "%d echec(s)\n" : "TOUS LES TESTS OK\n", fails);
   return fails != 0;
 }

@@ -12,7 +12,7 @@ namespace mrc {
 enum Role : uint8_t { ROLE_NONE = 0, ROLE_USER = 1, ROLE_ADM = 2 };
 enum Cmd : uint8_t {
   CMD_UNKNOWN = 0, CMD_HELP, CMD_PING, CMD_AD78, CMD_MRPS, CMD_ADVERT, CMD_GET_STATUS, CMD_GET_RAW_STATUS,
-  CMD_GET_CTBN, CMD_SET_PASSWD_USER, CMD_SET_PASSWD_ADM, CMD_SET_CTBN, CMD_FACTORY_RESET, CMD_REBOOT
+  CMD_GET_CTBN, CMD_SET_PASSWD_USER, CMD_SET_PASSWD_ADM, CMD_SET_CTBN, CMD_RESET_PARAMS, CMD_REBOOT
 };
 
 static inline bool ieq(const char* a, const char* b) {
@@ -40,13 +40,13 @@ static inline bool parseCommand(const char* p, Cmd& cmd, const char*& args) {
   else if (ieq(w1, "ad78"))   { cmd = CMD_AD78; }
   else if (ieq(w1, "mrps"))   { cmd = CMD_MRPS; }
   else if (ieq(w1, "advert")) { cmd = CMD_ADVERT; }
-  else if (ieq(w1, "factory_reset")) { cmd = CMD_FACTORY_RESET; }
+  else if (ieq(w1, "status")) { cmd = CMD_GET_STATUS; }
+  else if (ieq(w1, "reset_params")) { cmd = CMD_RESET_PARAMS; }
   else if (ieq(w1, "reboot")) { cmd = CMD_REBOOT; }
   else if (ieq(w1, "get") || ieq(w1, "set")) {
     bool isGet = ieq(w1, "get");
     if (!takeWord(p, w2, sizeof(w2))) { args = skipSp(p); return true; }
-    if (isGet && ieq(w2, "status"))     cmd = CMD_GET_STATUS;
-    else if (isGet && ieq(w2, "raw_status")) cmd = CMD_GET_RAW_STATUS;
+    if (isGet && ieq(w2, "raw_status")) cmd = CMD_GET_RAW_STATUS;
     else if (isGet && ieq(w2, "ctbn"))  cmd = CMD_GET_CTBN;
     else if (!isGet && ieq(w2, "ctbn")) cmd = CMD_SET_CTBN;
     else if (!isGet && ieq(w2, "passwd")) {
@@ -67,11 +67,11 @@ static inline void trimCopy(const char* in, char* out, size_t sz) {
   memcpy(out, in, n); out[n] = 0;
 }
 
-// Message reduit a "factory_reset" (sans mot de passe) : accepte uniquement de la part du CTBN
-static inline bool isBareFactoryReset(const char* line) {
+// Message reduit a "reset_params" (sans mot de passe) : accepte uniquement de la part du CTBN
+static inline bool isBareResetParams(const char* line) {
   char w[20], tail[2];
   const char* p = line;
-  if (!takeWord(p, w, sizeof(w)) || !ieq(w, "factory_reset")) return false;
+  if (!takeWord(p, w, sizeof(w)) || !ieq(w, "reset_params")) return false;
   return !takeWord(p, tail, sizeof(tail));
 }
 
@@ -94,7 +94,7 @@ static inline Parsed parse(const char* line) {
 
 static inline bool cmdNeedsAdm(Cmd c) {
   return c == CMD_GET_RAW_STATUS || c == CMD_GET_CTBN || c == CMD_SET_PASSWD_USER || c == CMD_SET_PASSWD_ADM ||
-         c == CMD_SET_CTBN || c == CMD_FACTORY_RESET || c == CMD_REBOOT;
+         c == CMD_SET_CTBN || c == CMD_RESET_PARAMS || c == CMD_REBOOT;
 }
 
 // Commandes refusees pendant une sequence (CDC : ad78, mrps, advert ; + reboot)
@@ -118,7 +118,7 @@ static inline const char* helpText(Cmd c) {
     case CMD_SET_PASSWD_USER: return MSG_HELP_PASSWD_USER;
     case CMD_SET_PASSWD_ADM: return MSG_HELP_PASSWD_ADM;
     case CMD_SET_CTBN: return MSG_HELP_SET_CTBN;
-    case CMD_FACTORY_RESET: return MSG_HELP_FACTORY_RESET;
+    case CMD_RESET_PARAMS: return MSG_HELP_RESET_PARAMS;
     case CMD_REBOOT: return MSG_HELP_REBOOT;
     case CMD_HELP: return NULL;
     default: return MSG_UNKNOWN_CMD;

@@ -3,8 +3,8 @@
 // Macros pures : modifiables ici. Limite MeshCore : 160 octets par message (un accent compte 2 octets).
 
 // ---- help (selon le mot de passe fourni)
-#define MSG_HELP_ADM   "Help : ping, ad78, mrps, advert, get status, get raw_status, get ctbn, set passwd user|adm, set ctbn, factory_reset, reboot | Details : help <command>"
-#define MSG_HELP_USER  "Help : ping, ad78, mrps, advert, get status | Details : help <command>"
+#define MSG_HELP_ADM   "Help : ping, ad78, mrps, advert, status, get raw_status, get ctbn, set ctbn, set passwd user|adm, reset_params, reboot | Details : help <command>"
+#define MSG_HELP_USER  "Help : ping, ad78, mrps, advert, status | Details : help <command>"
 
 // ---- help <commande> (help help : aucune reponse)
 #define MSG_HELP_PING           "Renvoie un message"
@@ -17,7 +17,7 @@
 #define MSG_HELP_PASSWD_USER    "Modifie le mot de passe utilisateur"
 #define MSG_HELP_PASSWD_ADM     "Modifie le mot de passe administrateur"
 #define MSG_HELP_SET_CTBN       "Modifie l'identité du CTBN"
-#define MSG_HELP_FACTORY_RESET  "Réinitialise les paramètres usine"
+#define MSG_HELP_RESET_PARAMS   "Réinitialise les paramètres usine"
 #define MSG_HELP_REBOOT         "Redémarre le système"
 
 // ---- reponses
@@ -33,7 +33,8 @@
 #define MSG_ADVERT_SENT       "Advert envoyé"
 #define MSG_OK                "OK"
 #define MSG_REBOOTING         "Redémarrage ..."
-#define MSG_FACTORY_DONE      "Les paramètres usine ont été réinitialisés"
+#define MSG_RESET_DONE        "Les paramètres usine ont été réinitialisés"
+#define MSG_LOCAL_CFG         "Occupé : configuration locale en cours, commande refusée"
 #define MSG_NO_RIGHTS         "Droits insuffisants"
 #define MSG_UNKNOWN_CMD       "Commande inconnue (help)"
 #define MSG_BAD_PASSWD        "Mot de passe invalide (5 à 16 caractères ASCII, sans espace)"
@@ -50,7 +51,7 @@
 #define NOTIF_PWD_USER_FMT    "Mot de passe user modifié par %s"
 #define NOTIF_PWD_ADM_FMT     "Mot de passe adm modifié par %s"
 #define NOTIF_SET_CTBN_FMT    "CTBN modifié par %s ; %s"              // 2e %s = nouveau CTBN "nom (clé)"
-#define NOTIF_FACTORY         "Les paramètres usine ont été réinitialisés"
+#define NOTIF_RESET           "Les paramètres usine ont été réinitialisés"
 #define NOTIF_REBOOT_FMT      "mc_rly_ctrl redémarré par %s"
 
 // ---- causes de demarrage

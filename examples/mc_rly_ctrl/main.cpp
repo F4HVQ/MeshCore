@@ -1,7 +1,7 @@
 // mc_rly_ctrl (MeshCore Relays Controller)
 // Base : examples/simple_secure_chat (BaseChatMesh). Cible : Heltec WiFi LoRa 32 V3 + carte relais 4 voies.
-// Logique metier (grammaire, droits, sequences, anti-rejeu, compteurs, file de notifications) : MrcLogic.h,
-// testee sur PC (tests/test_logic.cpp).
+// Logique metier (grammaire, droits, sequences, anti-rejeu, compteurs, file de notifications) : MrcLogic.h ;
+// configuration locale par USB serie (analyse et controle des valeurs) : MrcSerial.h ; testees sur PC (tests/).
 #include <Arduino.h>
 #include <Mesh.h>
 #include <SPIFFS.h>
@@ -27,8 +27,9 @@ static_assert(MAX_CONTACTS >= MC_MAX_FAVORITES + MC_MAX_CONTACTS,
               "MAX_CONTACTS (build_flags) doit valoir au moins MC_MAX_FAVORITES + MC_MAX_CONTACTS");
 
 #include "MrcLogic.h"
+#include "MrcSerial.h"
 
-#define FIRMWARE_VER_TEXT "mc_rly_ctrl v2.0"
+#define FIRMWARE_VER_TEXT "mc_rly_ctrl v3.0"
 
 #define SEND_TIMEOUT_BASE_MILLIS          500
 #define FLOOD_SEND_TIMEOUT_FACTOR         16.0f
@@ -58,6 +59,17 @@ static uint8_t ctbnKey[PUB_KEY_SIZE];
 
 static Preferences nvs;                          // espace "crd" : mots de passe, CTBN, anti-rejeu, heure, relais
 static SSD1306Display display(&board.periph_power);
+extern RADIO_CLASS radio;                        // variants/heltec_v3/target.cpp : codes d'erreur RadioLib
+
+// parametres modifiables par la liaison serie : valeurs du build, remplacees par celles de la flash
+static const mrc::Limits limits = {MC_FREQ_MIN, MC_FREQ_MAX, MC_PWR_MAX};
+static mrc::Settings cfg;
+static mrc::LineReader serialLine;
+static bool localCfg = false;                    // configuration locale en cours : commandes radio refusees
+static unsigned long localCfgAt = 0;
+static bool tempRadio = false;
+static unsigned long tempRadioAt = 0, tempRadioMs = 0;
+static unsigned long nextFloodAdvert = 0;
 
 struct Outgoing { bool used; uint8_t to[PUB_KEY_SIZE]; char text[161]; };
 static Outgoing outbox[8];
@@ -119,7 +131,7 @@ static void drawScreen() {
   display.setTextSize(1);
   display.setColor(1);
   int sw = display.getTextWidth(statusStr);
-  display.drawTextEllipsized(0, 0, display.width() - sw - 4, MC_NAME);
+  display.drawTextEllipsized(0, 0, display.width() - sw - 4, cfg.name);
   display.drawTextRightAlign(display.width(), 0, statusStr);
 
   for (int i = 0; i < 4; i++) {
@@ -147,6 +159,8 @@ static void setStatus(const char* s) {
   snprintf(statusStr, sizeof(statusStr), "%s", s);
   drawScreen();
 }
+
+static void refreshStatus() { setStatus(sequencer.busy() ? "BUSY" : (localCfg ? "CFG" : "OK")); }
 
 static void setLastAction(const char* who, const char* action) {
   snprintf(lastWho, sizeof(lastWho), "%s", who);
@@ -185,6 +199,57 @@ static const char* resetCause(esp_reset_reason_t r, bool& soft) {
     case ESP_RST_BROWNOUT: return CAUSE_BROWNOUT;
     default:               return CAUSE_OTHER;
   }
+}
+
+// ---------------------------------------------------------------- parametres serie (flash NVS)
+static void buildSettings(mrc::Settings& s) {
+  snprintf(s.name, sizeof(s.name), "%s", MC_NAME);
+  s.lat = RLY_CTRL_LATITUDE;
+  s.lon = RLY_CTRL_LONGITUDE;
+  s.freq = MC_FREQ;
+  s.bw = MC_BW;
+  s.sf = MC_SF;
+  s.cr = MC_CR;
+  s.tx = MC_PWR;
+  s.advIntH = MC_FLOOD_ADVERT_INTERVAL_H;
+  s.advLoc = MC_ADVERT_WITH_LOCATION;
+}
+
+// la flash l'emporte sur le build ; une valeur illisible ou hors limites est ignoree
+static void loadSettings() {
+  buildSettings(cfg);
+  if (nvs.isKey("s_name")) {
+    char n[sizeof(cfg.name)] = {0};
+    nvs.getString("s_name", n, sizeof(n));
+    if (mrc::validName(n)) snprintf(cfg.name, sizeof(cfg.name), "%s", n);
+  }
+  double d = nvs.getDouble("s_lat", cfg.lat);   if (mrc::validLat(d)) cfg.lat = d;
+  d = nvs.getDouble("s_lon", cfg.lon);          if (mrc::validLon(d)) cfg.lon = d;
+  float v = nvs.getFloat("s_freq", cfg.freq);   if (mrc::validFreq(v, limits)) cfg.freq = v;
+  v = nvs.getFloat("s_bw", cfg.bw);             if (mrc::validBw(v)) cfg.bw = v;
+  uint8_t u = nvs.getUChar("s_sf", cfg.sf);     if (mrc::validSf(u)) cfg.sf = u;
+  u = nvs.getUChar("s_cr", cfg.cr);             if (mrc::validCr(u)) cfg.cr = u;
+  int8_t tx = nvs.getChar("s_tx", cfg.tx);      if (mrc::validTx(tx, limits)) cfg.tx = tx;
+  uint16_t h = nvs.getUShort("s_advint", cfg.advIntH);  if (mrc::validAdvInt(h)) cfg.advIntH = h;
+  cfg.advLoc = nvs.getBool("s_advloc", cfg.advLoc);
+}
+
+static void scheduleAdvert() { nextFloodAdvert = millis() + (unsigned long)cfg.advIntH * 3600UL * 1000UL; }
+
+// Applique les parametres a la radio (emetteur au repos). Faux : la radio en refuse au moins un.
+static bool applyRadio(float freq, float bw, uint8_t sf, uint8_t cr, int8_t tx) {
+  radio.standby();
+  bool ok = radio.setFrequency(freq) == RADIOLIB_ERR_NONE;
+  ok = ok && radio.setBandwidth(bw) == RADIOLIB_ERR_NONE;
+  ok = ok && radio.setSpreadingFactor(sf) == RADIOLIB_ERR_NONE;
+  ok = ok && radio.setCodingRate(cr) == RADIOLIB_ERR_NONE;
+  ok = ok && radio.setOutputPower(tx) == RADIOLIB_ERR_NONE;
+  if (ok) {
+    radio_driver.setParams(freq, bw, sf, cr);    // ajuste aussi le preambule et les delais de reception
+    radio_driver.setTxPower(tx);
+  }
+  radio_driver.begin();                          // la reception est relancee au prochain tour de boucle
+  return ok;
 }
 
 // ---------------------------------------------------------------- application
@@ -413,8 +478,8 @@ class CrdMesh : public BaseChatMesh {
     return found == 0 ? 0 : (found == 1 ? 1 : -1);
   }
 
-  // ---- factory_reset : mots de passe et CTBN reviennent aux valeurs du build (platformio.local.ini)
-  void doFactoryReset(const Sender* s) {
+  // ---- reset_params : mots de passe et CTBN reviennent aux valeurs du build (platformio.local.ini)
+  void doResetParams(const Sender* s) {
     snprintf(passwdAdm, sizeof(passwdAdm), "%s", RLY_CTRL_PASSWD_ADM);
     snprintf(passwdUser, sizeof(passwdUser), "%s", RLY_CTRL_PASSWD_USER);
     nvs.remove("pw_adm");
@@ -423,9 +488,9 @@ class CrdMesh : public BaseChatMesh {
     uint8_t k[PUB_KEY_SIZE];
     mrc::hexToBytes(RLY_CTRL_CTBN_PUBKEY, k, PUB_KEY_SIZE);
     changeCtbn(k);
-    setLastAction(s ? s->name : "PRG", "FACTORY");
-    if (s) reply(s->key, MSG_FACTORY_DONE);
-    if (!s || !isCtbnKey(s->key)) notifyTo(ctbnKey, NOTIF_FACTORY);
+    setLastAction(s ? s->name : "PRG", "RESET");
+    if (s) reply(s->key, MSG_RESET_DONE);
+    if (!s || !isCtbnKey(s->key)) notifyTo(ctbnKey, NOTIF_RESET);
   }
 
   // ---- commandes
@@ -436,12 +501,13 @@ class CrdMesh : public BaseChatMesh {
     mrc::formatUserId(s.name, s.key, s.uid, sizeof(s.uid));
     s.isCtbn = isCtbnKey(s.key);
 
-    // "factory_reset" sans mot de passe : uniquement de la part du CTBN (authentifie par sa cle MeshCore)
-    if (s.isCtbn && mrc::isBareFactoryReset(text)) {
+    // "reset_params" sans mot de passe : uniquement de la part du CTBN (authentifie par sa cle MeshCore)
+    if (s.isCtbn && mrc::isBareResetParams(text)) {
       if (!replayGuard.accept(s.key, sender_ts)) return;
       saveReplay();
       syncClock(sender_ts);
-      doFactoryReset(&s);
+      if (localCfg) { reply(s.key, MSG_LOCAL_CFG); return; }
+      doResetParams(&s);
       return;
     }
 
@@ -464,13 +530,14 @@ class CrdMesh : public BaseChatMesh {
     syncClock(sender_ts);
     favTouch(s.key);                                     // mot de passe valide : favori
 
+    if (localCfg) { reply(s.key, MSG_LOCAL_CFG); return; }   // reponse aux seuls expediteurs authentifies
     if (mrc::cmdNeedsAdm(p.cmd) && role != mrc::ROLE_ADM) { reply(s.key, MSG_NO_RIGHTS); return; }
     if (sequencer.busy() && mrc::cmdRefusedWhenBusy(p.cmd)) { reply(s.key, MSG_BUSY); return; }
 
     char buf[160];
-#ifdef MRC_TEST
-    if (p.cmd == mrc::CMD_UNKNOWN && role == mrc::ROLE_ADM && handleTest(s, text)) return;
-#endif
+// #ifdef MRC_TEST
+//     if (p.cmd == mrc::CMD_UNKNOWN && role == mrc::ROLE_ADM && handleTest(s, text)) return;
+// #endif
     switch (p.cmd) {
       case mrc::CMD_HELP:
         if (!p.args[0]) { reply(s.key, mrc::helpMessage(role)); break; }
@@ -559,8 +626,8 @@ class CrdMesh : public BaseChatMesh {
         break;
       }
 
-      case mrc::CMD_FACTORY_RESET:
-        doFactoryReset(&s);
+      case mrc::CMD_RESET_PARAMS:
+        doResetParams(&s);
         break;
 
       case mrc::CMD_REBOOT:
@@ -577,80 +644,80 @@ class CrdMesh : public BaseChatMesh {
     }
   }
 
-#ifdef MRC_TEST
-  // ---- commandes de test (environnement *_test uniquement, absentes de la production)
-  bool testHang = false, testPanic = false;
-  unsigned long testAt = 0;
-  uint32_t fakeCounter = 0;
+// #ifdef MRC_TEST
+//   // ---- commandes de test (environnement *_test uniquement, absentes de la production)
+//   bool testHang = false, testPanic = false;
+//   unsigned long testAt = 0;
+//   uint32_t fakeCounter = 0;
 
-  void testFill(bool fav, int n) {
-    for (int i = 0; i < n; i++) {
-      ContactInfo ci;
-      memset(&ci, 0, sizeof(ci));
-      uint8_t k[PUB_KEY_SIZE];
-      memset(k, 0x5A, sizeof(k));
-      k[0] = 0x42; memcpy(k + 1, &fakeCounter, 4);
-      snprintf(ci.name, sizeof(ci.name), "%c%u", fav ? 'F' : 'T', (unsigned)fakeCounter);
-      fakeCounter++;
-      ci.id = mesh::Identity(k);
-      ci.type = ADV_TYPE_CHAT;
-      ci.out_path_len = OUT_PATH_UNKNOWN;
-      ci.lastmod = getRTCClock()->getCurrentTime() + fakeCounter;   // ordre croissant : le plus ancien sort en premier
-      if (addContact(ci) && fav) favTouch(k);
-    }
-    contactsDirty = true;
-    trimTemps = true;
-  }
+//   void testFill(bool fav, int n) {
+//     for (int i = 0; i < n; i++) {
+//       ContactInfo ci;
+//       memset(&ci, 0, sizeof(ci));
+//       uint8_t k[PUB_KEY_SIZE];
+//       memset(k, 0x5A, sizeof(k));
+//       k[0] = 0x42; memcpy(k + 1, &fakeCounter, 4);
+//       snprintf(ci.name, sizeof(ci.name), "%c%u", fav ? 'F' : 'T', (unsigned)fakeCounter);
+//       fakeCounter++;
+//       ci.id = mesh::Identity(k);
+//       ci.type = ADV_TYPE_CHAT;
+//       ci.out_path_len = OUT_PATH_UNKNOWN;
+//       ci.lastmod = getRTCClock()->getCurrentTime() + fakeCounter;   // ordre croissant : le plus ancien sort en premier
+//       if (addContact(ci) && fav) favTouch(k);
+//     }
+//     contactsDirty = true;
+//     trimTemps = true;
+//   }
 
-  bool handleTest(const Sender& s, const char* line) {
-    const char* p = mrc::skipSp(line);
-    while (*p && *p != ' ') p++;                         // saute le mot de passe
-    char w1[16], w2[16], w3[16];
-    if (!mrc::takeWord(p, w1, sizeof(w1))) return false;
-    char buf[160];
-    if (mrc::ieq(w1, "get") && mrc::takeWord(p, w2, sizeof(w2)) && mrc::ieq(w2, "contacts")) {
-      bool all = mrc::takeWord(p, w3, sizeof(w3)) && mrc::ieq(w3, "all");
-      int fav = countFavs(), total = getNumContacts();
-      int n = snprintf(buf, sizeof(buf), "fav %d/%d | tmp %d/%d | table %d/%d", fav, MC_MAX_FAVORITES, total - fav, MC_MAX_CONTACTS, total, MAX_CONTACTS);
-      if (all) {
-        n = snprintf(buf, sizeof(buf), "fav %d tmp %d :", fav, total - fav);
-        ContactsIterator iter = startContactsIterator();
-        ContactInfo c;
-        while (iter.hasNext(this, c) && n < (int)sizeof(buf) - 24) {
-          char hex[5]; mrc::bytesToHex(c.id.pub_key, 2, hex);
-          n += snprintf(buf + n, sizeof(buf) - n, " %c:%.8s(%s)", isCtbnKey(c.id.pub_key) ? 'C' : (c.isFav() ? 'F' : 'T'), c.name, hex);
-        }
-      }
-      reply(s.key, buf);
-      return true;
-    }
-    if (!mrc::ieq(w1, "test") || !mrc::takeWord(p, w2, sizeof(w2))) return false;
-    if (mrc::ieq(w2, "wdt") || mrc::ieq(w2, "panic")) {
-      reply(s.key, mrc::ieq(w2, "wdt") ? "test wdt : blocage dans 3 s" : "test panic : plantage dans 3 s");
-      testHang = mrc::ieq(w2, "wdt"); testPanic = !testHang; testAt = millis();
-      return true;
-    }
-    if (mrc::ieq(w2, "fill") && mrc::takeWord(p, w3, sizeof(w3))) {
-      char nn[8];
-      int cnt = mrc::takeWord(p, nn, sizeof(nn)) ? atoi(nn) : 0;
-      if (cnt < 1 || cnt > 250) { reply(s.key, "test fill tmp|fav N (1..250)"); return true; }
-      bool fav = mrc::ieq(w3, "fav");
-      if (!fav && !mrc::ieq(w3, "tmp")) { reply(s.key, "test fill tmp|fav N (1..250)"); return true; }
-      testFill(fav, cnt);
-      snprintf(buf, sizeof(buf), "OK : %d contact(s) %s ajoute(s)", cnt, fav ? "favori" : "temporaire");
-      reply(s.key, buf);
-      return true;
-    }
-    return false;
-  }
+//   bool handleTest(const Sender& s, const char* line) {
+//     const char* p = mrc::skipSp(line);
+//     while (*p && *p != ' ') p++;                         // saute le mot de passe
+//     char w1[16], w2[16], w3[16];
+//     if (!mrc::takeWord(p, w1, sizeof(w1))) return false;
+//     char buf[160];
+//     if (mrc::ieq(w1, "get") && mrc::takeWord(p, w2, sizeof(w2)) && mrc::ieq(w2, "contacts")) {
+//       bool all = mrc::takeWord(p, w3, sizeof(w3)) && mrc::ieq(w3, "all");
+//       int fav = countFavs(), total = getNumContacts();
+//       int n = snprintf(buf, sizeof(buf), "fav %d/%d | tmp %d/%d | table %d/%d", fav, MC_MAX_FAVORITES, total - fav, MC_MAX_CONTACTS, total, MAX_CONTACTS);
+//       if (all) {
+//         n = snprintf(buf, sizeof(buf), "fav %d tmp %d :", fav, total - fav);
+//         ContactsIterator iter = startContactsIterator();
+//         ContactInfo c;
+//         while (iter.hasNext(this, c) && n < (int)sizeof(buf) - 24) {
+//           char hex[5]; mrc::bytesToHex(c.id.pub_key, 2, hex);
+//           n += snprintf(buf + n, sizeof(buf) - n, " %c:%.8s(%s)", isCtbnKey(c.id.pub_key) ? 'C' : (c.isFav() ? 'F' : 'T'), c.name, hex);
+//         }
+//       }
+//       reply(s.key, buf);
+//       return true;
+//     }
+//     if (!mrc::ieq(w1, "test") || !mrc::takeWord(p, w2, sizeof(w2))) return false;
+//     if (mrc::ieq(w2, "wdt") || mrc::ieq(w2, "panic")) {
+//       reply(s.key, mrc::ieq(w2, "wdt") ? "test wdt : blocage dans 3 s" : "test panic : plantage dans 3 s");
+//       testHang = mrc::ieq(w2, "wdt"); testPanic = !testHang; testAt = millis();
+//       return true;
+//     }
+//     if (mrc::ieq(w2, "fill") && mrc::takeWord(p, w3, sizeof(w3))) {
+//       char nn[8];
+//       int cnt = mrc::takeWord(p, nn, sizeof(nn)) ? atoi(nn) : 0;
+//       if (cnt < 1 || cnt > 250) { reply(s.key, "test fill tmp|fav N (1..250)"); return true; }
+//       bool fav = mrc::ieq(w3, "fav");
+//       if (!fav && !mrc::ieq(w3, "tmp")) { reply(s.key, "test fill tmp|fav N (1..250)"); return true; }
+//       testFill(fav, cnt);
+//       snprintf(buf, sizeof(buf), "OK : %d contact(s) %s ajoute(s)", cnt, fav ? "favori" : "temporaire");
+//       reply(s.key, buf);
+//       return true;
+//     }
+//     return false;
+//   }
 
-  void testTick() {
-    if (!testHang && !testPanic) return;
-    if (millis() - testAt < 3000) return;               // laisse partir la reponse
-    if (testPanic) { *(volatile int*)0 = 0; }
-    for (;;) { }                                         // boucle sans esp_task_wdt_reset()
-  }
-#endif
+//   void testTick() {
+//     if (!testHang && !testPanic) return;
+//     if (millis() - testAt < 3000) return;               // laisse partir la reponse
+//     if (testPanic) { *(volatile int*)0 = 0; }
+//     for (;;) { }                                         // boucle sans esp_task_wdt_reset()
+//   }
+// #endif
 
   // ---- ad78 / mrps : sequence non bloquante, non interruptible
   const mrc::Sequence* seqFor(uint8_t target) const { return target == mrc::SYS_AD78 ? &seqAd78 : &seqMrps; }
@@ -667,7 +734,7 @@ class CrdMesh : public BaseChatMesh {
     saveTarget(target);                                  // memorise AVANT de commencer : rejouee si coupure
     sequencer.begin(seqFor(target), millis(), RLY_SEQ_DELAY_MS);
     setLastAction(s.name, target == mrc::SYS_AD78 ? "AD78..." : "MRPS...");
-    setStatus("BUSY");
+    refreshStatus();
   }
 
   void finishSwitch() {
@@ -681,7 +748,7 @@ class CrdMesh : public BaseChatMesh {
       snprintf(lastWho, sizeof(lastWho), "BOOT");
     }
     snprintf(lastAct, sizeof(lastAct), "%s", ad78 ? "AD78" : "MRPS");
-    setStatus("OK");
+    refreshStatus();
   }
 
 protected:
@@ -769,11 +836,7 @@ public:
   }
 
   void sendSelfAdvert(int delay_millis) {                // toujours en flood (demarrage, periodique, commande)
-#if MC_ADVERT_WITH_LOCATION
-    mesh::Packet* pkt = createSelfAdvert(MC_NAME, (double)RLY_CTRL_LATITUDE, (double)RLY_CTRL_LONGITUDE);
-#else
-    mesh::Packet* pkt = createSelfAdvert(MC_NAME);
-#endif
+    mesh::Packet* pkt = cfg.advLoc ? createSelfAdvert(cfg.name, cfg.lat, cfg.lon) : createSelfAdvert(cfg.name);
     if (pkt) {
       sendFlood(pkt, delay_millis, MC_HASH_PREFIX);
       nvs.putUInt("adv_ts", getRTCClock()->getCurrentTime());   // les pairs rejettent un advert plus ancien : l'heure ne doit pas redescendre sous cette valeur
@@ -786,7 +849,186 @@ public:
     notifyTo(ctbnKey, m);
   }
 
-  void factoryResetLocal() { doFactoryReset(nullptr); }
+  void resetParamsLocal() { doResetParams(nullptr); }
+
+  // ---- configuration locale (USB serie) : acces physique, sans mot de passe, sans notification
+  void printCtbn() {
+    ContactInfo* c = lookupContactByPubKey(ctbnKey, PUB_KEY_SIZE);
+    char hex[2 * PUB_KEY_SIZE + 1];
+    mrc::bytesToHex(ctbnKey, PUB_KEY_SIZE, hex);
+    Serial.printf("CTBN : %s (%s)\n", c ? c->name : "CTBN", hex);
+  }
+
+  // un paquet en cours d'emission doit partir avant de toucher a la radio
+  void waitTxDone() {
+    unsigned long t0 = millis();
+    while (!radio_driver.isInRecvMode() && millis() - t0 < 5000UL) {
+      BaseChatMesh::loop();
+      delay(1);
+    }
+  }
+
+  // change les parametres radio ; en cas de refus l'ancienne configuration est conservee
+  bool changeRadio(float freq, float bw, uint8_t sf, uint8_t cr, int8_t tx) {
+    waitTxDone();
+    float of = cfg.freq, ob = cfg.bw;
+    uint8_t os = cfg.sf, oc = cfg.cr;
+    if (applyRadio(freq, bw, sf, cr, tx)) return true;
+    applyRadio(of, ob, os, oc, cfg.tx);
+    tempRadio = false;                                   // retour aux valeurs enregistrees
+    return false;
+  }
+
+  void endTempRadio() {
+    tempRadio = false;
+    waitTxDone();
+    applyRadio(cfg.freq, cfg.bw, cfg.sf, cfg.cr, cfg.tx);
+  }
+
+  void setSerialPasswd(bool adm, const char* pw) {
+    if (strcmp(pw, adm ? passwdUser : passwdAdm) == 0) {
+      Serial.println("Erreur : les mots de passe adm et user doivent être différents");
+      return;
+    }
+    char* dst = adm ? passwdAdm : passwdUser;
+    snprintf(dst, 20, "%s", pw);
+    nvs.putString(adm ? "pw_adm" : "pw_user", dst);
+    Serial.println(MSG_OK);
+  }
+
+  void runSerial(const mrc::SerialCmd& c) {
+    char a[24], b[24];
+    switch (c.op) {
+      case mrc::SOP_HELP:
+        Serial.println("help, ver, reboot, reset_radio\n"
+                       "get name|lat|lon|radio|tx|flood.advert.interval|advert.loc|ctbn\n"
+                       "set name <texte>\n"
+                       "set lat|lon <degrés>\n"
+                       "set radio <freq>,<bw>,<sf>,<cr>\n"
+                       "set tx <dBm>\n"
+                       "set flood.advert.interval <heures>\n"
+                       "set advert.loc on|off\n"
+                       "set ctbn <clé 64 hex>\n"
+                       "set passwd adm|user <passwd>\n"
+                       "tempradio <freq>,<bw>,<sf>,<cr>,<minutes>");
+        break;
+      case mrc::SOP_VER:      Serial.println(FIRMWARE_VER_TEXT); break;
+      case mrc::SOP_GET_NAME: Serial.println(cfg.name); break;
+      case mrc::SOP_GET_LAT:  mrc::formatNum(cfg.lat, 6, a, sizeof(a)); Serial.println(a); break;
+      case mrc::SOP_GET_LON:  mrc::formatNum(cfg.lon, 6, a, sizeof(a)); Serial.println(a); break;
+      case mrc::SOP_GET_RADIO:                           // valeurs enregistrees (hors tempradio)
+        mrc::formatNum(cfg.freq, 3, a, sizeof(a));
+        mrc::formatNum(cfg.bw, 2, b, sizeof(b));
+        Serial.printf("%s,%s,%u,%u\n", a, b, (unsigned)cfg.sf, (unsigned)cfg.cr);
+        break;
+      case mrc::SOP_GET_TX:     Serial.println((int)cfg.tx); break;
+      case mrc::SOP_GET_ADVINT: Serial.println((unsigned)cfg.advIntH); break;
+      case mrc::SOP_GET_ADVLOC: Serial.println(cfg.advLoc ? "on" : "off"); break;
+      case mrc::SOP_GET_CTBN:   printCtbn(); break;
+
+      case mrc::SOP_SET_NAME:
+        snprintf(cfg.name, sizeof(cfg.name), "%s", c.text);
+        nvs.putString("s_name", cfg.name);
+        Serial.println(MSG_OK);
+        break;
+      case mrc::SOP_SET_LAT: cfg.lat = c.num; nvs.putDouble("s_lat", cfg.lat); Serial.println(MSG_OK); break;
+      case mrc::SOP_SET_LON: cfg.lon = c.num; nvs.putDouble("s_lon", cfg.lon); Serial.println(MSG_OK); break;
+      case mrc::SOP_SET_ADVLOC:
+        cfg.advLoc = c.num != 0;
+        nvs.putBool("s_advloc", cfg.advLoc);
+        Serial.println(MSG_OK);
+        break;
+      case mrc::SOP_SET_ADVINT:
+        cfg.advIntH = (uint16_t)c.num;
+        nvs.putUShort("s_advint", cfg.advIntH);
+        scheduleAdvert();
+        Serial.println(MSG_OK);
+        break;
+
+      case mrc::SOP_SET_RADIO:
+        if (!changeRadio(c.freq, c.bw, c.sf, c.cr, cfg.tx)) { Serial.println("Erreur : radio refusée"); break; }
+        tempRadio = false;
+        cfg.freq = c.freq; cfg.bw = c.bw; cfg.sf = c.sf; cfg.cr = c.cr;
+        nvs.putFloat("s_freq", cfg.freq);
+        nvs.putFloat("s_bw", cfg.bw);
+        nvs.putUChar("s_sf", cfg.sf);
+        nvs.putUChar("s_cr", cfg.cr);
+        Serial.println(MSG_OK);
+        break;
+      case mrc::SOP_SET_TX: {
+        waitTxDone();
+        radio.standby();
+        bool ok = radio.setOutputPower((int8_t)c.num) == RADIOLIB_ERR_NONE;
+        if (ok) cfg.tx = (int8_t)c.num; else radio.setOutputPower(cfg.tx);
+        radio_driver.begin();
+        if (ok) nvs.putChar("s_tx", cfg.tx);
+        Serial.println(ok ? MSG_OK : "Erreur : radio refusée");
+        break;
+      }
+      case mrc::SOP_TEMPRADIO:                           // rien n'est enregistre
+        if (!changeRadio(c.freq, c.bw, c.sf, c.cr, cfg.tx)) { Serial.println("Erreur : radio refusée"); break; }
+        tempRadio = true;
+        tempRadioAt = millis();
+        tempRadioMs = (unsigned long)c.minutes * 60UL * 1000UL;
+        Serial.println(MSG_OK);
+        break;
+
+      case mrc::SOP_SET_CTBN: {
+        uint8_t k[PUB_KEY_SIZE];
+        mrc::hexToBytes(c.text, k, PUB_KEY_SIZE);
+        changeCtbn(k);
+        nvs.putBytes("ctbn", ctbnKey, PUB_KEY_SIZE);
+        Serial.println(MSG_OK);
+        break;
+      }
+      case mrc::SOP_SET_PASSWD_ADM:  setSerialPasswd(true, c.text); break;
+      case mrc::SOP_SET_PASSWD_USER: setSerialPasswd(false, c.text); break;
+
+      case mrc::SOP_RESET_RADIO: {
+        const char* keys[] = {"s_name", "s_lat", "s_lon", "s_freq", "s_bw", "s_sf", "s_cr", "s_tx", "s_advint", "s_advloc"};
+        for (const char* k : keys) if (nvs.isKey(k)) nvs.remove(k);
+        buildSettings(cfg);
+        tempRadio = false;
+        waitTxDone();
+        bool ok = applyRadio(cfg.freq, cfg.bw, cfg.sf, cfg.cr, cfg.tx);
+        scheduleAdvert();
+        Serial.println(ok ? MSG_OK : "Erreur : radio refusée");
+        break;
+      }
+      case mrc::SOP_REBOOT:
+        if (sequencer.busy()) { Serial.println("Erreur : séquence en cours"); break; }
+        Serial.println(MSG_OK);
+        rebootRequested = true;
+        rebootAt = millis();
+        break;
+
+      default: break;
+    }
+  }
+
+  void handleSerialLine(const char* line) {
+    mrc::SerialCmd c = mrc::parseSerial(line, limits);
+    if (c.known) {                                       // un parasite sur la liaison n'ouvre pas la configuration
+      localCfg = true;
+      localCfgAt = millis();
+    }
+    if (c.op == mrc::SOP_ERROR) Serial.println(c.err);
+    else if (c.op != mrc::SOP_NONE) runSerial(c);
+    if (c.known) refreshStatus();                        // reveille aussi l'ecran
+  }
+
+  void pollSerial() {
+    for (int n = 0; n < 64 && Serial.available() > 0; n++) {
+      mrc::LineReader::Result r = serialLine.feed((char)Serial.read());
+      if (r == mrc::LineReader::TOO_LONG) Serial.println(SERR_TOO_LONG);
+      else if (r == mrc::LineReader::LINE) handleSerialLine(serialLine.line());
+    }
+    if (localCfg && millis() - localCfgAt > (unsigned long)LOCAL_CFG_TIMEOUT_S * 1000UL) {
+      localCfg = false;
+      refreshStatus();
+    }
+    if (tempRadio && millis() - tempRadioAt >= tempRadioMs) endTempRadio();
+  }
 
   // Redemarrage : la derniere cible memorisee est rejouee en entier (les etapes deja faites sont sans effet)
   void startBootReplay(uint8_t target) {
@@ -795,7 +1037,7 @@ public:
     pending.hasRequester = false;
     pending.target = target;
     sequencer.begin(seqFor(target), millis(), RLY_SEQ_DELAY_MS, RLY_SEQ_DELAY_MS);
-    setStatus("BUSY");
+    refreshStatus();
   }
 
   void applySteps() {                                    // sequences GPIO non bloquantes
@@ -877,19 +1119,19 @@ public:
 
   void loopApp() {
     BaseChatMesh::loop();
+    pollSerial();
     applySteps();
     pumpOutbox();
     housekeeping();
-#ifdef MRC_TEST
-    testTick();
-#endif
+// #ifdef MRC_TEST
+//     testTick();
+// #endif
   }
 };
 
 static StdRNG fast_rng;
 static SimpleMeshTables tables;
 static CrdMesh the_mesh(radio_driver, fast_rng, rtc_clock, tables);
-static unsigned long nextFloodAdvert = 0;
 
 static void halt() {                                     // erreur fatale : nouvel essai apres 60 s (site inaccessible)
   unsigned long t0 = millis();
@@ -905,6 +1147,7 @@ void setup() {
   if (!seqOk) mrc::parseSeq("7:0,6:0,5:0,4:0", seqInit);
   relaysBoot();                                          // 1. sorties relais, avant toute autre initialisation
 
+  loadSettings();
   Serial.begin(115200);
   board.begin();
   display.begin();
@@ -922,14 +1165,15 @@ void setup() {
   SPIFFS.begin(true);
   the_mesh.begin(SPIFFS);
 
-  radio_driver.setParams(MC_FREQ, MC_BW, MC_SF, MC_CR);
-  radio_driver.setTxPower(MC_PWR);
+  if (!applyRadio(cfg.freq, cfg.bw, cfg.sf, cfg.cr, cfg.tx)) {   // valeurs en flash refusees : valeurs du build
+    applyRadio(MC_FREQ, MC_BW, MC_SF, MC_CR, MC_PWR);
+  }
 
   setStatus("OK");
-  Serial.printf("%s  %s  (%s)\n", FIRMWARE_VER_TEXT, MC_NAME, bootCause);
+  Serial.printf("%s  %s  (%s)\n", FIRMWARE_VER_TEXT, cfg.name, bootCause);
 
   the_mesh.sendSelfAdvert(1200);                         // 2. flood_advert
-  nextFloodAdvert = millis() + (unsigned long)MC_FLOOD_ADVERT_INTERVAL_H * 3600UL * 1000UL;
+  scheduleAdvert();
   the_mesh.notifyStarted(bootCause);
 
   the_mesh.startBootReplay(nvs.getUChar("rly_tgt", 0)); // 3. derniere sequence rejouee
@@ -945,7 +1189,7 @@ void loop() {
 
   if ((long)(millis() - nextFloodAdvert) >= 0) {
     the_mesh.sendSelfAdvert(0);
-    nextFloodAdvert = millis() + (unsigned long)MC_FLOOD_ADVERT_INTERVAL_H * 3600UL * 1000UL;
+    scheduleAdvert();
   }
 
   if (display.isOn() && millis() - lastScreenActivity > (unsigned long)SCREEN_TIMEOUT_S * 1000UL) {
@@ -953,11 +1197,11 @@ void loop() {
   }
 
 #if RLY_PRG_FACTORY_RESET
-  static unsigned long downAt = 0;                       // appui long (3 s) sur PRG : factory_reset local
+  static unsigned long downAt = 0;                       // appui long (3 s) sur PRG : reset_params local
   static bool fired = false;
   if (digitalRead(PIN_USER_BTN) == LOW) {
     if (!downAt) downAt = millis();
-    else if (!fired && millis() - downAt > 3000) { fired = true; the_mesh.factoryResetLocal(); }
+    else if (!fired && millis() - downAt > 3000) { fired = true; the_mesh.resetParamsLocal(); }
   } else {
     downAt = 0;
     fired = false;
